@@ -1,6 +1,7 @@
 # Vigla v1 build report
 
 ## Verified
+- M1 core adversarial cases and byte cap.
 
 - M0 install, strict compilation, empty runners and gzip gate in the provisioned checkout.
 
@@ -24,3 +25,7 @@ The full command **suite** below means `npm run build && npm test && npm run e2e
 ### M0 — Set up strict workspaces and test commands
 
 `npm install` then suite. Unit 0 passed, 0 failed. Empty Playwright exited 0. Placeholder module 20 B gzip. No functional tests yet.
+
+### M1 — Validate, scrub and group versioned events
+
+Wrote tests before implementation (`npm test` initially 0 passed, 1 failed, missing exports). Suite 21 passed, 0 failed. Empty Playwright, 20 B placeholder. Deliberately discard free prose outside diagnostic terms and non-ASCII data. See Decisions. No transport yet.

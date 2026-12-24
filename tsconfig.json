@@ -1,8 +1,14 @@
 {
   "compilerOptions": {
-    "strict": true, "noEmitOnError":true, "skipLibCheck":true,
-    "target":"ES2022","module":"NodeNext","types":["node"],
-    "rootDir":".","outDir":"dist","declaration":true
+    "strict": true,
+    "noEmitOnError": true,
+    "skipLibCheck": true,
+    "target": "ES2022",
+    "module": "NodeNext",
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "dist",
+    "declaration": true
   },
-  "include":["packages","apps","examples"]
+  "include": ["packages", "apps", "examples"]
 }

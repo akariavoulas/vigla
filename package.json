@@ -1,15 +1,28 @@
 {
-  "name":"vigla", "private":true, "type":"module","license":"MIT",
-  "engines":{"node":"26.x"},
-  "workspaces":["packages/*","apps/*","examples/*"],
-  "scripts":{
-    "build":"tsc && node scripts/build.mjs",
-    "test":"node --test tests/*.test.mjs",
-    "e2e":"playwright test --pass-with-no-tests",
-    "size":"node scripts/size.mjs"
+  "name": "vigla",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": "26.x"
   },
-  "devDependencies":{
-    "@types/node":"^26.0.0","typescript":"~5.9.3","esbuild":"^0.27.0",
-    "@playwright/test":"1.66.1","axe-core":"^4.10.0","prettier":"^3.6.0"
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "examples/*"
+  ],
+  "scripts": {
+    "build": "tsc && node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "e2e": "playwright test --pass-with-no-tests",
+    "size": "node scripts/size.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "~5.9.3",
+    "esbuild": "^0.27.0",
+    "@playwright/test": "1.66.1",
+    "axe-core": "^4.10.0",
+    "prettier": "^3.6.0"
   }
 }
