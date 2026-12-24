@@ -27,6 +27,35 @@ docker compose exec collector vigla app create shop --origin https://shop.exampl
 
 Φόρτωσε το [αρχείο του περιηγητή](docs/INTEGRATION-browser.md) και πρόσθεσε τη γραμμή αρχικοποίησης που εμφανίζεται. Το κλειδί της είναι δημόσιο. Για [Node.js](docs/INTEGRATION-node.md) παράλειψε το `--origin`. Οι δύο καταγραφείς περιλαμβάνουν τον κοινό κώδικα χωρίς εξωτερικές εξαρτήσεις κατά την εκτέλεση.
 
+## Εγκατάσταση του watchdog σε δικό σου υπολογιστή
+
+Χρησιμοποίησε δεύτερο υπολογιστή που μένει ανοιχτός, συνδεδεμένος στο δίκτυο και χωρίς αναστολή λειτουργίας. Βεβαιώσου πρώτα ότι οι ειδοποιήσεις του συλλέκτη φτάνουν στο κινητό. Ο λογαριασμός ή η υπηρεσία του watchdog χρειάζεται ανεξάρτητη πρόσβαση στις ρυθμίσεις Bark ή ntfy μέσω διαχειριστή μυστικών ή ήδη ρυθμισμένο τοπικό `alektor`.
+
+Χρειάζεσαι ιδιωτικό αντίγραφο του αποθετηρίου, Node.js 22.13 ή νεότερο, npm και έτοιμη πρόσβαση SSH. Αντικατάστησε τα `collector-host` και `/srv/vigla` με τον διακομιστή και τον φάκελο του Compose. Από τη ρίζα του αποθετηρίου εκτέλεσε μία φορά ολόκληρη τη γραμμή με το SSH. Τα προγράμματα δημιουργούν το ιδιωτικό αρχείο `.watch.json` χωρίς να αντιγράψεις κανένα μυστικό.
+
+**Windows 11.** Στο Windows PowerShell εκτέλεσε κάθε γραμμή αφού πετύχει η προηγούμενη.
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+ssh.exe -T -o BatchMode=yes collector-host 'cd /srv/vigla && docker compose exec -T collector vigla watchdog export --lang el' | node.exe apps\watchdog\dist\index.js install
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\apps\watchdog\sign-in.ps1
+```
+
+Αποσυνδέσου και συνδέσου ξανά. Η συντόμευση στην Εκκίνηση ανοίγει το Node χωρίς παράθυρο. Για έλεγχο εκτέλεσε στο PowerShell `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*\apps\watchdog\dist\index.js*' } | Select-Object ProcessId`. Για να αφαιρέσεις τη συντόμευση, επανάλαβε την τελευταία γραμμή του παραδείγματος προσθέτοντας `-Remove` στο τέλος και αποσυνδέσου.
+
+**Linux και macOS.** Για εγκατάσταση και εκτέλεση στο τερματικό χρησιμοποίησε τις εντολές που ακολουθούν.
+
+```sh
+npm ci && npm run build
+ssh -T -o BatchMode=yes collector-host 'cd /srv/vigla && docker compose exec -T collector vigla watchdog export --lang el' | node apps/watchdog/dist/index.js install
+./apps/watchdog/start.sh
+```
+
+Για αυτόματη εκκίνηση σταμάτησε πρώτα τη δοκιμή με Ctrl+C. Ακολούθησε τις οδηγίες για [systemd στο Linux](docs/INSTALL.md#linux-with-systemd) ή [LaunchAgent στο macOS](docs/INSTALL.md#macos-at-login).
+
+**Έλεγχος σε όλα τα συστήματα.** Στον διακομιστή εκτέλεσε `docker compose exec collector vigla status` δύο φορές με διαφορά λίγο μεγαλύτερη από πέντε λεπτά. Η τιμή `at` στη γραμμή `watchdog` πρέπει να αυξηθεί. Το watchdog ειδοποιεί απευθείας μετά από δύο αποτυχημένους ελέγχους. Ο συλλέκτης ειδοποιεί μετά από 15 λεπτά σιωπής. Δες τον [πλήρη οδηγό εγκατάστασης και αφαίρεσης](docs/INSTALL.md#put-the-watchdog-on-a-second-machine).
+
 ## Τι καλύπτει
 
 - Ο καταγραφέας παρατηρεί σφάλματα όταν συμβαίνουν, όπως αποτυχημένα αιτήματα και εξαιρέσεις. Για λάθος αποτέλεσμα χωρίς σφάλμα χρειάζεται ρητός έλεγχος με `Vigla.check`.

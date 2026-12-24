@@ -4,7 +4,7 @@
 2. Delivery is asynchronous. A text POST to /api/v1/ingest contains a public key and an events array. Heartbeats use /api/v1/heartbeat. The browser uses its captured fetch function so its own sends bypass its network wrapper. Ordinary sends time out after three seconds. The collector returns enabled, sample_rate and max_per_minute.
 3. The collector checks the socket and app budgets, origin binding, structure and byte limits before the batch transaction. It rescrubs, maps eligible browser frames and deduplicates event IDs within an app. SQLite WAL stores the events, issues, signals, alert jobs, channel attempts and heartbeat state. Run one collector per volume. Keep that volume on local disk.
 4. New issues, regressions, counts of 10, 100 and 1000, and heartbeat transitions generate signals. The worker polls every half second. It skips muted issues, caps each app at six notices per rolling hour and defers one count summary until space becomes available. Failed channel attempts retry up to twelve times, from 10 seconds to one hour apart, for about four and a half hours in all. Failures are visible to the watchdog.
-5. The rule catalogue selects what happened, an estimate and one action. Unknown is explicit. No network explainer is used. Phone links use HMAC-SHA-256 over issue and expiry. The server verifies the signature on GET and each POST, escapes content and serves a script-free page with a nonce for styling.
+5. The rule catalogue selects what happened, an estimate and one action. Unknown is explicit. No network explainer is used. Phone links use HMAC-SHA-256 over issue and expiry. The server verifies the signature on GET and each POST, escapes content and uses a nonce for styling and a small local-time script. Incident times fall back to the app zone. The script-free phone switch uses a separate HMAC purpose, expiry and revocable SQLite generation. A POST sets one app's enabled flag through the same operation as the CLI.
 6. The watchdog probes health, posts a canary, authenticates the readback and checks the latest channel outcomes. Its own heartbeat runs independently of the probe result. A second machine and independent delivery configuration reduce shared failure modes. If both machines go down together, monitoring also stops.
 
 ## Limits
@@ -17,6 +17,7 @@
 | Capture work | Up to 60 guarded captures per second, bounded stack and input lengths. This is a work cap, not a hard real-time guarantee. |
 | Retry | Exponential delay from one second with jitter, at most five minutes |
 | Ingest | 240 requests per socket address and 1200 events per key per minute. Behind a reverse proxy set `VIGLA_TRUST_PROXY=1`, which takes the visitor from the last `X-Forwarded-For` entry. Without it all visitors share one budget. |
+| Phone switch | Per client per minute, at most 240 link checks and 60 authenticated requests. Form bodies are limited to 256 bytes. |
 | Storage | 20,000 events and 5,000 issues per app (`VIGLA_MAX_EVENTS`, `VIGLA_MAX_ISSUES`), checked every minute. Heartbeats and canaries are kept for one hour. |
 | Maps | Version 3, 8 MiB per uploaded file, at most ten frames and three bundle maps considered per event |
 

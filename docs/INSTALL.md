@@ -52,7 +52,10 @@ The collector reads `ALEKTOR_TOPIC`, `ALEKTOR_SERVER`, `ALEKTOR_BARK_KEY`, `ALEK
 
 ## Administration
 
+Set `VIGLA_TZ` to an IANA zone such as `Europe/Athens` before the first start or upgrade. It initializes existing apps once and new apps on creation. The default is UTC. An invalid environment setting logs a warning and uses UTC. Change one app later with the command below. An unknown zone is rejected. Alerts and the incident page without JavaScript use that app's zone. With JavaScript the page shows the viewer's time and zone.
+
 ```sh
+docker compose exec collector vigla app tz shop Europe/Athens
 docker compose exec collector vigla app list
 docker compose exec collector vigla app off shop
 docker compose exec collector vigla app on shop
@@ -60,7 +63,19 @@ docker compose exec collector vigla status
 docker compose exec collector vigla link ISSUE_ID
 ```
 
-Use an ID from status. Links allow reading and changing just that issue for 24 hours. Treat them as private. Off takes effect at the next successful exchange. Turning an app back on requires a new recorder session. Status includes recent issues, heartbeats and delivery results. No HTTP admin API is exposed.
+Use an ID from status. Links allow reading and changing just that issue for 24 hours. Treat them as private. Off takes effect at the next successful exchange. Turning an app back on requires a new recorder session. Status includes recent issues, heartbeats and delivery results.
+
+### Turn recording on or off from your phone
+
+Set `VIGLA_LANG=el` for the Greek switch, or leave it unset for English. Recreate the collector after changing its environment. Verify that **every** configured destination, including webhooks and local Alektor, is private and trusted to control **all** apps. Use HTTPS and keep query strings out of proxy logs.
+
+```sh
+docker compose exec collector vigla switch send
+```
+
+Open the notification and tap the button beside one app. The page shows the new state. Opening or previewing a link changes nothing. The link permits changes for 24 hours. Anyone with it has the same access. Leave the watchdog on to keep the collector checks working. Run `docker compose exec collector vigla switch revoke` to invalidate all outstanding switch links immediately, then send another if needed. Incident links are unaffected. For private automation only, `vigla switch link` writes the signed URL to standard output. Keep that output out of screens, logs and chat.
+
+### Storage and local operation
 
 The container runs as UID 1000. Keep the named volume mounted at `/data` and accessible only to the service. Back it up consistently with SQLite, including the signing material. To take a file snapshot, stop the collector first. Restart with `docker compose up -d`. Avoid deleting the volume. Event and issue retention default to 30 and 180 days. Set positive `VIGLA_EVENT_DAYS` and `VIGLA_ISSUE_DAYS` if needed. Each app also has a ceiling of 20,000 events and 5,000 issues, `VIGLA_MAX_EVENTS` and `VIGLA_MAX_ISSUES`.
 
@@ -68,13 +83,109 @@ For a local installation outside Docker use `node apps/collector/dist/index.js s
 
 ## Put the watchdog on a second machine
 
-First verify delivery on every configured channel. Use the same checkout with Node.js 22.13 or later on a separate always-on machine, with its own independently supplied phone configuration. Build there with `npm ci && npm run build`. From its repository root, pipe enrollment directly from the collector host using your existing authenticated SSH access. Replace the host and directory with your deployment values. Never redirect the pipeline to a terminal or a log.
+Use your own always-on computer **separate from the collector**. Keep it awake and online. The watchdog in `apps/watchdog` runs immediately and every five minutes. It probes health, sends and reads back a test event, checks the last channel results and sends a heartbeat. Two failed rounds trigger a direct alert. The collector reports 15 minutes of watchdog silence. A shared phone outage or failure of both computers can still leave you without a warning.
+
+### Prepare once
+
+1. Confirm a successful delivery on every configured collector channel first. The collector needs a public HTTPS `VIGLA_URL` reachable from the second computer.
+2. On the second computer install a supported Node.js LTS with npm (minimum 22.13), Git and the OpenSSH client. On Windows 11 the client is under **Settings → System → Optional features** if missing. Use a private, local checkout of the same version under your account, outside shared or synced folders. The Linux and macOS examples use `$HOME/vigla`. On Windows use a private NTFS folder under your profile with access restricted to your account before enrollment.
+3. Give this computer its **own** working Bark or ntfy settings through your existing account or secret manager, or install an already configured local `alektor` on PATH. The watchdog ignores webhooks. Sign-in programs and services need this access even when no terminal is open. Shell-only variables may disappear at sign-in. Never put credentials in the launcher, unit or plist.
+4. Use an existing authenticated SSH connection with a trusted host key and agent. In the commands replace `collector-host` and `/srv/vigla` with the host and Compose directory. The SSH account needs permission to run Compose. Run the entire pipeline from the **second computer's checkout root**. Keep the export connected directly to the installer. Never display, copy or log it. Use `--lang el` for Greek watchdog alerts.
+
+### Windows 11 at sign-in
+
+Open Windows PowerShell in the checkout. The explicit `.cmd` and `.exe` names work with the built-in shell. Run each line only if the previous one succeeded.
+
+```powershell
+node.exe --version
+npm.cmd ci
+npm.cmd run build
+ssh.exe -T -o BatchMode=yes collector-host 'cd /srv/vigla && docker compose exec -T collector vigla watchdog export --lang en' | node.exe apps\watchdog\dist\index.js install
+if ($LASTEXITCODE -ne 0) { throw 'Watchdog enrollment failed' }
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\apps\watchdog\sign-in.ps1
+```
+
+The installer creates `.watch.json` once. The sign-in script adds `ViglaWatch.lnk` in your own Startup folder. Windows Script Host runs Node hidden, including when paths contain spaces. This requires Windows Script Host with JScript enabled. The shortcut stores only paths. Re-run the sign-in script after moving the checkout or changing the Node path. Sign out and back in once. Stay signed in while monitoring.
+
+Check for one process in PowerShell, then confirm the heartbeat as described below.
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -like '*\apps\watchdog\dist\index.js*' } |
+  Select-Object ProcessId, Name
+```
+
+If absent, check **Task Manager → Startup apps** and run `node.exe apps\watchdog\dist\index.js` in the checkout to see setup errors. Stop this foreground copy with Ctrl+C. To remove automatic startup, run the following and sign out to stop the existing process. This also removes the older `ViglaWatch.vbs` launcher. It leaves the private enrollment file in place.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\apps\watchdog\sign-in.ps1 -Remove
+```
+
+### Linux and macOS enrollment
+
+Check `node --version` first. Some Debian releases ship an older Node. Install a supported version with npm before building.
 
 ```sh
-ssh collector-host 'cd /srv/vigla && docker compose exec -T collector vigla watchdog export --lang en' | node apps/watchdog/dist/index.js install
+cd "$HOME/vigla"
+npm ci && npm run build
+ssh -T -o BatchMode=yes collector-host 'cd /srv/vigla && docker compose exec -T collector vigla watchdog export --lang en' | node apps/watchdog/dist/index.js install
 ./apps/watchdog/start.sh
 ```
 
-The installer creates .watch.json once with mode 0600. The URL must be reachable from the second machine. On Linux supervise the script with the working directory set to this checkout and the phone environment injected. For Windows use PowerShell 7.4 or newer for the pipeline, a private user directory protected by Windows ACLs, then run `./apps/watchdog/sign-in.ps1` there once. The Startup launcher uses node.exe without a visible window. The signed-in account must have the delivery environment. Remove ViglaWatch.vbs from that account's Startup folder to uninstall the launcher.
+The installer creates `.watch.json` once with mode 0600. A second install refuses to overwrite it. A healthy foreground process is normally silent. Verify the heartbeat, then press Ctrl+C before enabling one of the following options. Check `command -v node` and, if used, `command -v alektor`. Adjust the PATH examples to include their directories.
 
-The watchdog runs immediately and every five minutes. Two failed rounds trigger a direct alert. The collector reports a missing watchdog after 15 minutes. A missing or unsuccessful last channel result also fails the probe. If the collector and watchdog both stop at once, neither can warn you. A shared phone outage can also prevent delivery.
+### Linux with systemd
+
+For a user service on Debian, run the following as the monitoring account. If it must keep running after logout and start at boot, enable lingering for that account with `loginctl enable-linger "$USER"` where permitted.
+
+```sh
+mkdir -p "$HOME/.config/systemd/user"
+cat > "$HOME/.config/systemd/user/vigla-watch.service" <<'UNIT'
+[Unit]
+Description=Vigla watchdog
+
+[Service]
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart="%h/vigla/apps/watchdog/start.sh"
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+UNIT
+systemctl --user daemon-reload
+systemctl --user enable --now vigla-watch.service
+systemctl --user status vigla-watch.service
+```
+
+Check recent output with `journalctl --user -u vigla-watch.service -n 20`. Stop and disable with `systemctl --user disable --now vigla-watch.service`. If you enabled lingering only for this service, restore its previous setting.
+
+### macOS at login
+
+For a signed-in account on macOS, use a LaunchAgent. The example uses an absolute path and supports both common Homebrew directories. Keep the account logged in.
+
+```sh
+mkdir -p "$HOME/Library/LaunchAgents"
+plist="$HOME/Library/LaunchAgents/org.vigla.watch.plist"
+cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>Label</key><string>org.vigla.watch</string>
+  <key>ProgramArguments</key><array><string>$HOME/vigla/apps/watchdog/start.sh</string></array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+</dict></plist>
+PLIST
+plutil -lint "$plist" && launchctl bootstrap "gui/$(id -u)" "$plist"
+launchctl print "gui/$(id -u)/org.vigla.watch"
+```
+
+To stop and remove, run `launchctl bootout "gui/$(id -u)/org.vigla.watch"` and move `org.vigla.watch.plist` out of `~/Library/LaunchAgents`.
+
+### Verify ongoing checks
+
+On the collector host run `docker compose exec collector vigla status` twice, a little over five minutes apart. The `watchdog` heartbeat's `at` value must advance and `quiet` should be 0. Enrollment itself creates an initial row. A changing heartbeat proves contact, while a failed canary or phone channel can still trigger a separate alert. When retiring this monitor permanently, expect a quiet alert unless you intentionally disable the `watchdog` entry. Remove the private enrollment file from a retired computer. Removing the launcher alone does not revoke enrollment.

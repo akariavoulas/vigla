@@ -130,3 +130,93 @@ test("provision via pipe into an owner-only file", async (t) => {
   });
   assert.equal(statSync(env.VIGLA_WATCH_FILE).mode & 0o777, 0o600);
 });
+
+test(
+  "start.sh finds private enrollment from another directory and sends a real heartbeat",
+  {
+    skip: process.platform === "win32",
+    timeout: 10000,
+  },
+  async (t) => {
+    const { spawn, execFileSync } = await import("node:child_process");
+    const { copyFileSync, mkdirSync, statSync } = await import("node:fs");
+    const { resolve, dirname } = await import("node:path");
+    const { setTimeout: wait } = await import("node:timers/promises");
+    const { s, dir, url } = await setup(t);
+    const root = resolve(dir, "Vigla test (δοκιμή)");
+    const app = root + "/apps/watchdog";
+    mkdirSync(app + "/dist", { recursive: true, mode: 0o700 });
+    for (const file of ["start.sh", "dist/index.js", "package.json"])
+      copyFileSync("apps/watchdog/" + file, app + "/" + file);
+    const env = {
+      PATH: dirname(process.execPath) + ":/usr/bin:/bin",
+      VIGLA_TOPIC: randomUUID(),
+      VIGLA_SERVER: url,
+    };
+    const enrollment = execFileSync(
+      process.execPath,
+      ["apps/collector/dist/index.js", "watchdog", "export"],
+      {
+        env: { VIGLA_DATA: dir, VIGLA_URL: url },
+      },
+    );
+    const install = () =>
+      execFileSync(
+        process.execPath,
+        ["apps/watchdog/dist/index.js", "install"],
+        {
+          env,
+          cwd: root,
+          input: enrollment,
+          stdio: "pipe",
+        },
+      );
+    assert.equal(install().length, 0);
+    assert.throws(install);
+    assert.equal(statSync(root + "/.watch.json").mode & 0o777, 0o600);
+    const child = spawn(app + "/start.sh", [], {
+      cwd: resolve(dir),
+      env,
+      stdio: "ignore",
+    });
+    const exit = once(child, "exit");
+    try {
+      const types = () =>
+        s.db
+          .prepare(
+            "SELECT json_extract(body,'$.type') kind FROM events WHERE app='watchdog' ORDER BY kind",
+          )
+          .all()
+          .map((row) => row.kind);
+      for (
+        let n = 0;
+        n < 100 && child.exitCode === null && types().length < 2;
+        n++
+      )
+        await wait(40);
+      assert.deepEqual(types(), ["heartbeat", "message"]);
+      assert.equal(child.exitCode, null);
+    } finally {
+      child.kill();
+      await exit;
+    }
+  },
+);
+
+test("Windows launcher quotes both paths and starts Node hidden without a shell", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { runInNewContext } = await import("node:vm");
+  const args = [
+    String.raw`C:\Program Files\nodejs\node.exe`,
+    String.raw`C:\Users\Δοκιμή\Vigla test\apps\watchdog\dist\index.js`,
+  ];
+  const calls = [];
+  runInNewContext(readFileSync("apps/watchdog/start.js", "utf8"), {
+    WScript: { Arguments: { Item: (i) => args[i] } },
+    ActiveXObject: function (name) {
+      assert.equal(name, "WScript.Shell");
+      return { Run: (...args) => calls.push(args) };
+    },
+  });
+  assert.deepEqual(calls, [[`"${args[0]}" "${args[1]}"`, 0, false]]);
+});
