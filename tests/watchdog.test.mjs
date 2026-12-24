@@ -220,3 +220,36 @@ test("Windows launcher quotes both paths and starts Node hidden without a shell"
   });
   assert.deepEqual(calls, [[`"${args[0]}" "${args[1]}"`, 0, false]]);
 });
+test("watchdog notices carry no link and a route that fails keeps the next alert due", async (t) => {
+  const { w: probe, config } = await watch(t);
+  assert.equal(await probe.round(), true);
+  const seen = [],
+    lines = [];
+  let works = false;
+  const w = new Watchdog(
+    { ...config, endpoint: "http://127.0.0.1:9" },
+    {
+      local: async (n) => {
+        seen.push(n);
+        if (!works) throw Error();
+      },
+    },
+    (line) => lines.push(line),
+  );
+  await w.round();
+  await w.round();
+  // The delivery was reported as failed, so the same alert is sent again.
+  await w.round();
+  assert.equal(seen.length, 2);
+  works = true;
+  await w.round();
+  assert.equal(seen.length, 3);
+  await w.round();
+  assert.equal(seen.length, 3);
+  assert.ok(seen.every((n) => !("click" in n)));
+  assert.deepEqual(lines.slice(-3), [
+    "alert failed local=sent",
+    "check failed 4",
+    "check failed 5",
+  ]);
+});

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { channels, type Channels } from "../notify.js";
 import type { EventV1 } from "../../packages/core/index.js";
@@ -12,6 +12,7 @@ export class Watchdog {
   constructor(
     private config: Settings,
     private routes: Channels,
+    private log: (line: string) => void = () => {},
   ) {
     const u = new URL(config.endpoint);
     if (
@@ -120,11 +121,23 @@ export class Watchdog {
             : "Cause unknown.\nYour move: Check the collector and alerts.";
         const sent = await Promise.allSettled(
           Object.values(this.routes).map(async (send) =>
-            send({ title, message, click: this.config.endpoint + "/health" }),
+            send({ title, message }),
           ),
         );
         if (sent.some((r) => r.status === "fulfilled")) this.warned = !ok;
+        this.log(
+          (ok ? "alert recovered " : "alert failed ") +
+            Object.keys(this.routes)
+              .map(
+                (name, i) =>
+                  name +
+                  "=" +
+                  (sent[i].status === "fulfilled" ? "sent" : "error"),
+              )
+              .join(" "),
+        );
       }
+      this.log(ok ? "check ok" : "check failed " + this.failures);
       return ok;
     } finally {
       this.running = false;
@@ -140,7 +153,20 @@ if (
     const file = process.env.VIGLA_WATCH_FILE || ".watch.json";
     const raw = readFileSync(install ? 0 : file, "utf8");
     const routes = channels({ ...process.env, VIGLA_WEBHOOK: undefined });
-    const w = new Watchdog(JSON.parse(raw), routes);
+    // Results only, never the settings. Start over at 256 KiB.
+    const journal = file + ".log";
+    const w = new Watchdog(JSON.parse(raw), routes, (line) => {
+      try {
+        let flag = "a";
+        try {
+          if (statSync(journal).size > 262144) flag = "w";
+        } catch {}
+        appendFileSync(journal, new Date().toISOString() + " " + line + "\n", {
+          mode: 0o600,
+          flag,
+        });
+      } catch {}
+    });
     if (install) writeFileSync(file, raw, { mode: 0o600, flag: "wx" });
     else {
       if (!Object.keys(routes).length) throw Error();

@@ -37,7 +37,8 @@ export class Alerts {
       routes.map(async ([name, send]) => {
         for (const delay of [0, 1000, 2000]) {
           if (delay) await wait(delay);
-          if (!this.s.authorizeSwitch(new URL(notice.click))) return false;
+          if (!notice.click || !this.s.authorizeSwitch(new URL(notice.click)))
+            return false;
           let ok = false;
           try {
             await send(notice);
