@@ -4,7 +4,9 @@ A self-hosted flight recorder for browser and Node.js apps that sends plain-lang
 
 When a user reports a broken page, you often need to know what happened just before it failed. Vigla keeps a short trail of actions and failures, groups similar incidents and suggests a next step in English or Greek. A separate watchdog checks the reporting path.
 
-**Private review build.** [Ελληνικά](README.el.md) · [Installation](docs/INSTALL.md) · [Build evidence and limits](docs/BUILD-REPORT.md)
+**Version 1, free and open source (MIT).** It has run on a live site, [prosvasimo.eu](https://prosvasimo.eu), since December 2026. [Ελληνικά](README.el.md) · [Installation](docs/INSTALL.md) · [Build evidence and limits](docs/BUILD-REPORT.md)
+
+<img src="docs/incident-page.png" alt="An incident page on a phone: the failed check, how sure the explanation is, the next step, and two buttons, I fixed it and Ignore this" width="320">
 
 ## Try it locally
 
