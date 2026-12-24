@@ -100,3 +100,30 @@ test("a second of maximum-length unbroken fields stays inside 250 ms", () => {
   for (let n = 0; n < 60; n++) assert.equal(scrub(field), "~");
   assert.ok(performance.now() - started < 250);
 });
+
+test("check punctuation survives both passes, sensitive names do not", () => {
+  const name = (value) => {
+    const e = event("check");
+    e.error.name = value;
+    const once = clean(e);
+    assert.equal(clean(once).error.name, once.error.name);
+    return once.error.name;
+  };
+  for (const label of [
+    "Σύνολο (ΦΠΑ): [α, β] / ημέρα",
+    "invoice(a,b): /cart/items",
+  ])
+    assert.equal(name(label), label);
+  for (const value of [
+    "person@example.test",
+    "+30 (210) 123-4567",
+    "123456789",
+    "Bearer " + crypto.randomUUID(),
+    crypto.randomUUID(),
+    "/pay?private=yes",
+    "10.1.2.3",
+    "a".repeat(55) + " user@example.test",
+  ])
+    assert.equal(name("ID (" + value + ")"), "~");
+  assert.doesNotMatch(name("<script>alert(1)</script>"), /[<>]/);
+});

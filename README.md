@@ -29,6 +29,33 @@ docker compose exec collector vigla app create shop --origin https://shop.exampl
 
 Load the [browser script](docs/INTEGRATION-browser.md) and paste the printed initialization line. The key on that line is public. Omit the origin for a [Node app](docs/INTEGRATION-node.md). Both recorders bundle the shared code and have no runtime package dependencies.
 
+## Run the watchdog on your own always-on computer
+
+Use a second computer that stays awake and online. Give its sign-in account or service independent access to your existing Bark or ntfy settings through a secret manager, or use a configured local `alektor`. Confirm delivery from the collector first. Use a private checkout with Node.js 22.13 or later, npm and authenticated SSH. Replace `collector-host` and `/srv/vigla` below. Run the entire enrollment pipeline once from the checkout root. It saves `.watch.json` privately without anyone copying a secret.
+
+**Windows 11.** In Windows PowerShell, run each line after the previous one succeeds.
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+ssh.exe -T -o BatchMode=yes collector-host 'cd /srv/vigla && docker compose exec -T collector vigla watchdog export --lang en' | node.exe apps\watchdog\dist\index.js install
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\apps\watchdog\sign-in.ps1
+```
+
+Sign out and back in. The Startup shortcut runs Node without a window. Check in PowerShell with `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*\apps\watchdog\dist\index.js*' } | Select-Object ProcessId`. To remove the shortcut, repeat the last command in the block with `-Remove` at the end, then sign out.
+
+**Linux and macOS.** Build, enroll and run in the foreground.
+
+```sh
+npm ci && npm run build
+ssh -T -o BatchMode=yes collector-host 'cd /srv/vigla && docker compose exec -T collector vigla watchdog export --lang en' | node apps/watchdog/dist/index.js install
+./apps/watchdog/start.sh
+```
+
+For automatic startup, stop the foreground process with Ctrl+C and follow the [Linux systemd](docs/INSTALL.md#linux-with-systemd) or [macOS LaunchAgent](docs/INSTALL.md#macos-at-login) instructions.
+
+**Check all platforms.** Run `docker compose exec collector vigla status` on the collector twice, just over five minutes apart. The watchdog heartbeat time should advance. The watchdog alerts directly after two failed rounds. The collector alerts after 15 minutes of silence. See the [complete setup and removal guide](docs/INSTALL.md#put-the-watchdog-on-a-second-machine).
+
 ## What to expect
 
 - The recorder observes failures as they happen, including failed requests and uncaught errors. An incorrect result that raises no error needs an explicit `Vigla.check`.

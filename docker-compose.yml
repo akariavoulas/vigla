@@ -6,6 +6,8 @@ services:
       - "127.0.0.1:${VIGLA_PORT:-3000}:3000"
     environment:
       - VIGLA_URL
+      - VIGLA_TZ
+      - VIGLA_LANG
       # Set to 1 when a reverse proxy on this host is the only way in. The limit
       # per visitor then uses the address that the proxy reports.
       - VIGLA_TRUST_PROXY

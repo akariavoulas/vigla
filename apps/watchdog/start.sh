@@ -1,3 +1,6 @@
 #!/bin/sh
 set -eu
-exec node "$(dirname "$0")/dist/index.js"
+# Enrollment places .watch.json at the checkout root. Service managers can
+# start us from any working directory.
+CDPATH='' cd -P "$(dirname "$0")/../.."
+exec node apps/watchdog/dist/index.js

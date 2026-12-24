@@ -74,7 +74,7 @@ test.afterEach(async () => {
   for (const server of [site, receiver, phone]) {
     server.closeAllConnections();
     if (server.listening) await new Promise((r) => server.close(r));
-    await server.drain?.()
+    await server.drain?.();
   }
   s.db.close();
   rmSync(dir, { recursive: true, force: true });
@@ -506,4 +506,159 @@ test("fetch failure reaches the host and recorder with no recursive delivery", a
   expect(JSON.parse(rows("events")[0].body).type).toBe("http");
   expect(sent.join("")).not.toContain("hidden");
   await host(page);
+});
+
+test("check names and every incident time with and without scripts under CSP", async ({
+  page,
+  browser,
+}) => {
+  const name = "Καλάθι (α, β): [σύνολο] / pay";
+  s.db.exec("UPDATE apps SET tz='Europe/Athens'");
+  await load(page);
+  await page.click("#count");
+  await page.evaluate((name) => Vigla.check(name, () => false), name);
+  await expect.poll(() => rows("issues").length).toBe(1);
+  const [issue] = rows("issues");
+  const link = config.options.endpoint + s.link(issue.id);
+  const crumbs = s.latest(issue.id).breadcrumbs;
+  expect(crumbs.length).toBeGreaterThan(0);
+  for (const javaScriptEnabled of [false, true]) {
+    const ctx = await browser.newContext({
+      javaScriptEnabled,
+      timezoneId: "America/New_York",
+    });
+    const p = await ctx.newPage();
+    await p.goto(link);
+    await expect(p.locator("p")).toContainText(name);
+    const times = p.locator("time");
+    const instants = [issue.first, ...crumbs.map((b) => b.ts), issue.first];
+    await expect(times).toHaveCount(instants.length);
+    for (const [index, at] of instants.entries()) {
+      await expect(times.nth(index)).toHaveAttribute(
+        "datetime",
+        new Date(at).toISOString(),
+      );
+      const clock = new Intl.DateTimeFormat("en", {
+        timeZone: javaScriptEnabled ? "America/New_York" : "Europe/Athens",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      }).format(at);
+      await expect(times.nth(index)).toContainText(clock);
+      await expect(times.nth(index)).toHaveText(
+        javaScriptEnabled ? /E[DS]T|GMT[-−][45]/ : /GMT\+[23]/,
+      );
+    }
+    await ctx.close();
+  }
+});
+
+test("T12 a signed phone form stops only its app on the next request under strict CSP", async ({
+  page,
+  browser,
+}) => {
+  await load(page);
+  const other = s.create("other");
+  const phone = await browser.newPage({
+    viewport: { width: 320, height: 720 },
+    javaScriptEnabled: false,
+  });
+  const link = config.options.endpoint + s.switchLink();
+  expect((await phone.goto(link + "x")).status()).toBe(404);
+  await expect(phone.getByRole("button")).toHaveCount(0);
+  expect((await phone.goto(link)).status()).toBe(200);
+  await expect(phone.getByRole("button")).toHaveCount(2);
+  const demo = phone.getByRole("listitem").filter({ hasText: "demo" });
+  await expect(demo.locator("strong")).toHaveText("On");
+  await demo.getByRole("button", { name: "Turn off demo" }).click();
+  await expect(demo.locator("strong")).toHaveText("Off");
+  await page.click("#throw");
+  await expect
+    .poll(() => page.evaluate(() => window.stats().disabled))
+    .toBe(true);
+  await press(page);
+  await wait(250);
+  expect(attempts.length).toBe(1);
+  expect(rows("events")).toHaveLength(0);
+  expect(s.app(other).enabled).toBe(1);
+  await demo.getByRole("button", { name: "Turn on demo" }).click();
+  await expect(demo.locator("strong")).toHaveText("On");
+  expect(await page.evaluate(() => window.stats().disabled)).toBe(true);
+  await host(page);
+  await phone.close();
+});
+
+test("switch resists stored script and attribute injection and passes mobile axe in both languages", async ({
+  browser,
+}) => {
+  const { default: axe } = await import("axe-core");
+  const previous = process.env.VIGLA_LANG;
+  const attack = '"><script>window.injected=true</script>&';
+  s.create("bad");
+  s.db.prepare("UPDATE apps SET id=? WHERE id='bad'").run(attack);
+  s.create("x".repeat(48));
+  s.enrollment(config.options.endpoint);
+  const p = await browser.newPage({
+    bypassCSP: true,
+    viewport: { width: 320, height: 720 },
+  });
+  try {
+    for (const lang of ["en", "el"]) {
+      if (lang === "en") delete process.env.VIGLA_LANG;
+      else process.env.VIGLA_LANG = lang;
+      const link = new URL(s.switchLink(180), config.options.endpoint);
+      await p.goto(link.href);
+      await expect(p.locator("html")).toHaveAttribute("lang", lang);
+      const until = new Date(Number(link.searchParams.get("expires")));
+      const date = new Intl.DateTimeFormat(lang, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: s.ownerZone,
+      }).format(until);
+      await expect(p.locator("time")).toHaveAttribute(
+        "datetime",
+        until.toISOString(),
+      );
+      await expect(p.locator("time")).toContainText(date);
+      await expect(p.locator("time")).toContainText(s.ownerZone);
+      await expect(p.locator("main")).toContainText("vigla switch revoke");
+      await expect(p.locator("main")).toContainText(
+        lang === "el" ? "αρχική οθόνη" : "Home Screen",
+      );
+      await expect(p.locator("h2").filter({ hasText: attack })).toHaveCount(1);
+      expect(await p.evaluate(() => window.injected)).toBeUndefined();
+      await expect(p.locator("script")).toHaveCount(0);
+      expect(
+        await p.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(320);
+      const buttons = p.getByRole("button");
+      await expect(buttons).toHaveCount(4);
+      for (const button of await buttons.all()) {
+        const { height, width } = await button.boundingBox();
+        expect(Math.min(height, width)).toBeGreaterThanOrEqual(44);
+      }
+      await p.addScriptTag({ content: axe.source });
+      expect(
+        await p.evaluate(async () =>
+          (
+            await axe.run({
+              runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],
+            })
+          ).violations.map((v) => v.id),
+        ),
+      ).toEqual([]);
+      if (lang === "el") {
+        await p.getByRole("button", { name: "Απενεργοποίηση demo" }).click();
+        await expect(
+          p.getByRole("listitem").filter({ hasText: "demo" }).locator("strong"),
+        ).toHaveText("Ανενεργή");
+      }
+    }
+  } finally {
+    if (previous === undefined) delete process.env.VIGLA_LANG;
+    else process.env.VIGLA_LANG = previous;
+    await p.close();
+  }
 });

@@ -22,11 +22,28 @@ export function same(a: string, b: string) {
     y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
 }
+// Newer Intl versions also accept numeric offsets, which do not track DST.
+export function zone(value: string) {
+  if (!value || /^[+-]/.test(value)) throw Error("Expected an IANA time zone");
+  new Intl.DateTimeFormat("en", { timeZone: value });
+  return value;
+}
+function defaultZone() {
+  try {
+    return zone(process.env.VIGLA_TZ || "UTC");
+  } catch {
+    console.warn(
+      "Invalid VIGLA_TZ, using UTC / Άκυρη ζώνη VIGLA_TZ, χρήση UTC",
+    );
+    return "UTC";
+  }
+}
 export type App = {
   id: string;
   key: string;
   origins: string;
   lang: "el" | "en";
+  tz: string;
   enabled: number;
   messages: number;
 };
@@ -34,6 +51,7 @@ export class Store {
   db: DatabaseSync;
   secret: string;
   private started: number;
+  readonly ownerZone = defaultZone();
   constructor(
     readonly dir = process.env.VIGLA_DATA || ".data",
     readonly now = Date.now,
@@ -54,6 +72,8 @@ export class Store {
     chmodSync(file, 0o600);
     this.db.exec(`PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;
  CREATE TABLE IF NOT EXISTS apps(id TEXT PRIMARY KEY,key TEXT UNIQUE,origins TEXT,lang TEXT,enabled INTEGER);
+ CREATE TABLE IF NOT EXISTS switch_access(id INTEGER PRIMARY KEY CHECK(id=1),generation INTEGER NOT NULL);
+ INSERT OR IGNORE INTO switch_access VALUES(1,1);
  CREATE TABLE IF NOT EXISTS maps(app TEXT,release TEXT,file TEXT,data TEXT,PRIMARY KEY(app,release,file));
  CREATE TABLE IF NOT EXISTS events(app TEXT,id TEXT,at INTEGER,body TEXT,issue TEXT,mapped INTEGER,PRIMARY KEY(app,id));
  CREATE TABLE IF NOT EXISTS beats(app TEXT PRIMARY KEY,at INTEGER,interval INTEGER,quiet INTEGER DEFAULT 0);
@@ -70,13 +90,24 @@ export class Store {
       this.db.exec("ALTER TABLE events ADD COLUMN mapped INTEGER DEFAULT 0");
     // Whether the developer's own error sentence is kept. Off for every app
     // until its owner turns it on, and the recorder has to ask for it as well.
-    if (
-      !this.db
-        .prepare("PRAGMA table_info(apps)")
-        .all()
-        .some((col) => col.name === "messages")
-    )
-      this.db.exec("ALTER TABLE apps ADD COLUMN messages INTEGER DEFAULT 0");
+    // Serialize first open with concurrent CLI commands. Fill existing rows
+    // only on upgrade, so future defaults never overwrite an app setting.
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const columns = this.db.prepare("PRAGMA table_info(apps)").all();
+      if (!columns.some((col) => col.name === "messages"))
+        this.db.exec("ALTER TABLE apps ADD COLUMN messages INTEGER DEFAULT 0");
+      if (!columns.some((col) => col.name === "tz")) {
+        this.db.exec(
+          "ALTER TABLE apps ADD COLUMN tz TEXT NOT NULL DEFAULT 'UTC'",
+        );
+        this.db.prepare("UPDATE apps SET tz=?").run(this.ownerZone);
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
   }
   create(id: string, origins: string[] = [], lang = "en") {
     if (
@@ -88,9 +119,9 @@ export class Store {
     const token = key();
     this.db
       .prepare(
-        "INSERT INTO apps(id,key,origins,lang,enabled) VALUES(?,?,?,?,1)",
+        "INSERT INTO apps(id,key,origins,lang,enabled,tz) VALUES(?,?,?,?,1,?)",
       )
-      .run(id, token, origins.join(" "), lang);
+      .run(id, token, origins.join(" "), lang, this.ownerZone);
     return token;
   }
   enrollment(endpoint: string, lang = "en") {
@@ -122,6 +153,62 @@ export class Store {
       until > this.now() &&
       same(this.sign(id, until), url.searchParams.get("sig") || "")
     );
+  }
+  private switchGeneration() {
+    return Number(
+      this.db.prepare("SELECT generation FROM switch_access WHERE id=1").get()!
+        .generation,
+    );
+  }
+  private switchSignature(generation: number, until: number) {
+    // Separate domain from sign(id, until), including arbitrary CLI issue IDs.
+    return createHmac("sha256", this.secret)
+      .update(`vigla:switch:v1:${generation}:${until}`)
+      .digest("base64url");
+  }
+  switchLink(days = 1) {
+    if (!Number.isInteger(days) || days < 1 || days > 365)
+      throw Error("Expected a switch lifetime of 1 to 365 days");
+    const until = this.now() + days * 86400000;
+    return (
+      "/s?expires=" +
+      until +
+      "&sig=" +
+      this.switchSignature(this.switchGeneration(), until)
+    );
+  }
+  authorizeSwitch(url: URL) {
+    const match = /^\?expires=([1-9]\d{0,15})&sig=([A-Za-z0-9_-]{43})$/.exec(
+      url.search,
+    );
+    if (!match) return;
+    const until = Number(match[1]);
+    if (!Number.isSafeInteger(until) || until <= this.now()) return;
+    const generation = this.switchGeneration();
+    if (same(this.switchSignature(generation, until), match[2]))
+      return { generation, until };
+  }
+  revokeSwitch() {
+    this.db.exec("UPDATE switch_access SET generation=generation+1 WHERE id=1");
+  }
+  setEnabled(
+    id: string,
+    enabled: boolean,
+    access?: { generation: number; until: number },
+  ) {
+    // A revoke in a separate CLI process can race a slow form submission.
+    // Bind the generation to the write itself. Local CLI changes need no link.
+    if (access && access.until <= this.now()) return false;
+    return !!this.db
+      .prepare(
+        "UPDATE apps SET enabled=? WHERE id=? AND (? IS NULL OR ?=(SELECT generation FROM switch_access WHERE id=1))",
+      )
+      .run(
+        Number(enabled),
+        id,
+        access?.generation ?? null,
+        access?.generation ?? null,
+      ).changes;
   }
   ingest(app: App, events: EventV1[]) {
     this.db.exec("BEGIN IMMEDIATE");

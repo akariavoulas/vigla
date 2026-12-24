@@ -2,6 +2,88 @@
 
 ## Verified
 
+- **Configurable switch lifetime** — 130 Node tests passed, 0 failed, 0 skipped. Playwright printed 102 passed, 34 per engine. Browser script 7,740 bytes gzip. Checked both CLI commands, expiry across a local date boundary, immediate revocation, English and Greek notifications via local fakes, mobile expiry and Home Screen text, and axe checks.
+
+- **Watchdog installation** — 128 Node tests passed, 0 failed, 0 skipped. Playwright printed 102 passed, 34 per engine. Browser script 7,740 bytes gzip. A clean tracked-file export built on Debian, passed the local first-alert smoke test and ran the six watchdog tests. Starting the executable shell script from another directory produced a heartbeat and a canary event. Verified private file permissions and refusal to overwrite.
+
+- **Phone switch** — 126 Node tests passed, 0 failed, 0 skipped. Playwright printed 102 passed, 34 per engine. Browser script 7,740 bytes gzip. Checked both languages, 320 px layout, button dimensions, axe WCAG 2.1 A/AA tags, injection with CSP bypassed for the test, strict CSP with scripts disabled, T12 in the demo, token separation, invalid requests, rate limits, revocation and fake-phone fan-out.
+
+- **Time and check names** — 121 Node tests passed, 0 failed, 0 skipped. Playwright printed 96 passed, 32 per engine. Browser script 7,740 bytes gzip of 8,192. Tested SQLite upgrade and reopen, CLI defaults and rejection, bilingual alerts across the Athens DST jump, redaction on both passes, HTML escaping, nonce enforcement, scripts off and on, and incident axe checks.
+
+## Not verified
+
+- Actual Home Screen installation and persistence on iOS or Android, physical notifications and elapsed months. Tests used a mock clock, local receivers and Linux browsers.
+
+- This computer runs Debian 13 without a running user service manager. No native Windows 11 sign-in, PowerShell 5.1, COM, NTFS permissions, hidden console, macOS login, systemd activation, actual SSH host or five-minute wall-clock monitoring run. Local mocks and syntax checks do not establish those outcomes.
+
+- No owner contact, real notification provider, production proxy, phone lock screen or real-device accessibility check. The fake phone accepted the messages locally.
+
+- Physical phones, production data and delivery, Windows and macOS, other ICU versions and manual assistive technology testing. The browser checks use headless Linux engines and local HTTP receivers.
+
+## Deviations
+
+- No new deviation from the follow-up request. Longer lifetimes require explicit opt-in. The switch lists app identifiers and states, so the guide distinguishes that visible information from recorded data, which the link cannot read.
+
+- No additional change to the watchdog protocol. Windows startup now uses a per-user shortcut and Windows Script Host with JScript because VBScript is optional. A policy that disables Windows Script Host prevents this startup method.
+
+- Section 7.1 originally kept administration on the CLI. The requested signed page exposes only app on/off. Delivery of an explicit switch request retries failed channels after 1 and 2 seconds in the command process so no administrative capability needs to be queued.
+
+- The requested follow-up uses `codex/time-and-switch` from `main` at `bb53657` in place of the original v1 milestone branch. No merge or release.
+- The Cloud machine lacked WebKit libraries and Firefox could not write its namespace map in the command sandbox. Used locally extracted Debian packages and ran Playwright outside that sandbox. No project dependency or browser test was removed.
+
+## Decisions
+
+- Count each day as 24 elapsed hours from issuance. The signed deadline stays fixed across DST changes and repeated visits. Show that instant in the owner’s validated `VIGLA_TZ` (UTC by default), with an offset for the repeated hour. Keep the existing signature format so previous links keep their original deadlines. Longer validity increases the time a lost URL could be used.
+
+- Resolve the checkout from each launcher's location to find the enrollment file at the root. Keep credentials out of launch arguments and service definitions. Windows `-Remove` deletes the startup entries only, preserving the enrollment. Verify that the heartbeat advances because enrollment alone creates the first row.
+
+- Give the switch a separate HMAC message format, default 24-hour lifetime and SQLite generation. A CLI revoke invalidates old links in a running collector and the update checks that generation atomically. Use explicit on/off values to make repeated form submissions idempotent. Include the registered watchdog with a warning because the request covers every app.
+- A separate in-memory gate bounds unsigned probes at 240 and valid requests at 60 per client per minute, or the smaller configured client limit for valid requests. A bad link always gets the unknown-path response. The form posts back to its own signed URL without embedding the token in HTML. Use `switch send` for people and reserve `switch link` output for private automation.
+
+- Apply the validated `VIGLA_TZ` once at migration and app creation. Warn and fall back to UTC on a bad environment setting so alerting continues. Reject invalid CLI updates and fixed numeric offsets. Use the short English ICU zone label for both alert languages because Greek ICU can expand a short label to a long phrase. Format each instant separately.
+- Escape the summary around its time element and use only fixed formatting options in the inline script. Check names pass through token detection before truncation, even when that hides a long identifier. Use only static technical labels.
+
+## Follow-up runs
+
+Debian 13, Node 24.22.3, npm 11.19.1. Each follow-up run includes `npm install`, `npm run build`, `npm test`, `npm run e2e` and `npm run size`. Installed the pinned engines with `PLAYWRIGHT_BROWSERS_PATH="$PWD/.browsers" npx playwright install chromium firefox webkit`. Used `apt-get download` and `dpkg-deb -x` for missing libraries in `.runtime`, linked them into the local WebKit bundle and set the following for browser runs. Playwright's system library check cannot see the private GLES library. All three engines actually ran.
+
+```sh
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.browsers" LD_LIBRARY_PATH="$PWD/.runtime/lib/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export HOME="$PWD/.runtime/home" TMPDIR="$PWD/.runtime/tmp" PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1
+```
+
+### 1. Time and check names
+
+- `npm run build && node --test tests/{time,core}.test.mjs` before implementation printed 23 passed and 3 failed. After implementation it printed 26 passed and 0 failed. Added a stored check-name injection test and a UTC default assertion before the full Node run.
+- Full run passed with 121 Node tests, 0 failed, 0 skipped, 96 Playwright tests passed in 60.0 s and 7,740 bytes gzip. npm warned about esbuild's install script. Compilation and bundling succeeded.
+
+### 2. Phone switch
+
+- `npm run build`, `node --test tests/switch.test.mjs` (5 passed, 0 failed) and `npm run e2e -- -g 'signed phone|switch resists'` (6 passed). Added the outer gate for signature verification before the full run.
+- Full run passed with 126 Node tests, 0 failed, 0 skipped, 102 Playwright tests passed in 1.0m and 7,740 bytes gzip. Verified both fake Bark and ntfy, a failed channel followed by a successful retry, and no printed link on send.
+
+### 3. Watchdog setup and launchers
+
+- Updated both READMEs and the install guide for private SSH enrollment, independent phone settings, Windows sign-in and removal, systemd and launchd. Corrected the description of incident scripts and documented the new CLI and signed page.
+- `sh -n apps/watchdog/start.sh` succeeded. `node --test tests/watchdog.test.mjs` printed 6 passed, 0 failed. `git checkout-index --all --prefix="$PWD/.runtime/clean/"`, then `cd .runtime/clean && npm ci && npm run build && npm run smoke && node --test tests/watchdog.test.mjs` produced a local alert and 6 passed, 0 failed.
+- Extracted the documented unit and checked it with `systemd-analyze --user verify .runtime/vigla-watch.service` using a temporary home and runtime directory. Exit 0. Python `plistlib.loads` parsed the LaunchAgent and assertions on its path, label and startup settings passed. Checked relative links and code fences in all three guides.
+- PowerShell 7.4.19 on Linux, `pwsh -NoLogo -NoProfile -File .runtime/verify-launcher.ps1` (temporary harness). The PowerShell parser accepted the script. With a temporary Startup directory and mocked Node lookup and COM shortcut, install, legacy migration, paths with spaces and removal passed. In PowerShell, `node apps/collector/dist/index.js watchdog export --lang el | node apps/watchdog/dist/index.js install` succeeded with disposable local data and watch paths. The Node suite tested JScript arguments and window style against a stub.
+- Full run passed with 128 Node tests, 0 failed, 0 skipped, 102 Playwright tests passed in 1.1m and 7,740 bytes gzip.
+
+### 4. Configurable switch lifetime
+
+- Added `--days N` to `vigla switch send` and `vigla switch link`. Both accept 1 through 365, defaulting to 1. The notification and page give the local expiry and immediate revocation command. The page also explains the Home Screen shortcut in both languages.
+- Before implementation, `npm install`, `npm run build` and `node --test tests/switch.test.mjs` yielded 3 passed and 4 failed. After implementation the focused suite printed 7 passed, 0 failed. With a mocked clock a 180-day link allowed GET and POST on day 100, expired at the exact deadline and returned 404 for both methods on day 181. A separate CLI process revoked a 365-day link, including a form authorized before revocation. Both commands rejected 0, 366, 1.5 and x. Missing, duplicate and unsupported flags were also tested.
+- Full run with `npm install`, `npm run build`, `npm test`, `npm run e2e` and `npm run size` passed. Node printed 130 passed, 0 failed, 0 skipped. Playwright printed 102 passed in 1.3m. Size was 7,740 bytes gzip against the 8,192-byte limit.
+
+---
+
+# Historical v1 report
+
+The following results belong to the initial build and were not all repeated for this follow-up.
+
+## Verified
+
 - **Final snapshot on Linux** — 74 Node tests passed, 0 failed, 0 skipped. Playwright printed 60 passed, 20 each in Chromium, Firefox and WebKit. Browser script 6,111 bytes gzip against an 8,192-byte ceiling. See qualifications below.
 - M10 clean tracked-file export, local first alert and incident link, opt-in queue recovery on both recorders, fake Alektor executable arguments, Docker image build with proxy CA, Compose health, UID, volume persistence and CLI off switch.
 - M9 source upload, app and release isolation, real minified demo frame and original filename in both mock alerts on all three engines.
