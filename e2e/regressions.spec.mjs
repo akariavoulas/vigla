@@ -1,5 +1,6 @@
-// Regressions found in review, see docs/REVIEW-REPORT.md. All failed on the first
-// build except two guards: ten thousand uncaught errors and broken primitives.
+// Regressions found in review, see docs/REVIEW-REPORT.md. They failed on the
+// first build, except three guards: ten thousand uncaught errors, broken
+// primitives, and leaving a page that has no referrer policy.
 import { test, expect } from "@playwright/test";
 import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -204,6 +205,36 @@ test("real errors of this browser reach the right rule", async ({ page }) => {
     await expect.poll(() => events().length, what).toBe(++n);
     expect(text(n - 1)).toContain(what);
   }
+});
+
+test("Greek page: a useful Greek alert and nothing personal on the wire", async ({
+  page,
+}) => {
+  s.db.exec("UPDATE apps SET lang='el'");
+  const sent = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/v1/")) sent.push(r.postData());
+  });
+  await page.goto(url + "/πελάτες/Μαρία-Παπαδοπούλου?q=μυστικό");
+  await page.evaluate(() => {
+    const button = document.getElementById("b");
+    button.id = "κουμπί-Μαρία";
+    button.setAttribute("data-vigla-name", "Μαρία");
+    button.click();
+    setTimeout(() => {
+      throw new Error(
+        "Αποτυχία σύνδεσης για Μαρία Παπαδοπούλου, Νικολάου 5, 6946000000",
+      );
+    });
+    Vigla.check("Σύνολο δελτίου", () => false);
+  });
+  await expect.poll(() => events().length).toBe(2);
+  const all = [0, 1].map(text).sort();
+  expect(all[0]).toMatch(/^Αποτυχία ελέγχου · Σύνολο δελτίου\n/);
+  expect(all[1]).toMatch(/^Η σύνδεση απέτυχε · /);
+  for (const x of all) expect(x).toContain("Μένει σε σένα:");
+  const dump = sent.join("") + JSON.stringify([events(), issues()]);
+  expect(dump).not.toMatch(/Μαρ|Παπαδ|Νικολ|6946|μυστικ|πελάτ|%CE%9C|%CF%80/i);
 });
 
 test("a form with a field named id is not a fault of the recorder", async ({

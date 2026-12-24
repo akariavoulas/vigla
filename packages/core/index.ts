@@ -101,15 +101,17 @@ function sourceFile(value: string) {
   const name = value.replace(/[?#].*$/s, "").match(/[^/\\]*$/)![0];
   return /^(?=.*[a-z].*\.)[\w.~+-]{1,120}\.(?:[cm]?[jt]sx?|css|vue|svelte)$/i.test(
     name,
-  )
-    ? path(value).replace(/[^/\\]*$/, name)
+  ) && !/^(?:[A-Z]{2})?\d{9,}\.|^eyJ/.test(name)
+    ? path(value)
+        .replace(/[^/\\]*$/, name)
+        .slice(-400)
     : path(value);
 }
 // Identifiers written in source code: Order.pay, new Order, Object.<anonymous>.
 function identifier(value: string, n: number) {
   const s = value.slice(0, n);
   return /^(?:new |async )?[a-z_$#<][\w$.<>#]*(?: \[as [\w$.]+\])?$/i.test(s) &&
-    !/\d{7}|[\da-f]{16}/i.test(s)
+    !/\d{7}|[\da-f]{16}|^eyJ/i.test(s)
     ? s
     : "~";
 }

@@ -12,9 +12,9 @@ Window errors, rejected promises, failed image/script/style loads, network failu
 Vigla.check("CartTotal", () => displayedTotal === expectedTotal)
 ```
 
-A false return, exception or rejected promise reports a failed check. Call `Vigla.capture(error)` for a handled error or `Vigla.disable()` to stop this session. Initialization is once per page. The default queue is memory-only. With `persist: true`, scrubbed unsent payloads can remain in an app-specific IndexedDB database across visits. Replays use a new session. Shared devices and multiple tabs can expose or overwrite pending records. See [Privacy](PRIVACY.md).
+The label may contain spaces and Greek letters. It is what the alert shows, so make it fixed text without personal data. A false return, exception or rejected promise reports a failed check. Call `Vigla.capture(error)` for a handled error or `Vigla.disable()` to stop this session. Initialization is once per page. The default queue is memory-only. With `persist: true`, scrubbed unsent payloads can remain in an app-specific IndexedDB database across visits. Replays use a new session. Shared devices and multiple tabs can expose or overwrite pending records. See [Privacy](PRIVACY.md).
 
-The recorder calls the original fetch for its own requests. It uses a simple text POST and omits credentials and referrers. On page hide, a cross-origin deployment with an explicit `<meta name="referrer" content="no-referrer">` can use sendBeacon. The browser controls beacon credentials, so keep that origin free of cookies. Other pages use keepalive fetch. Blocked requests may produce native browser diagnostics. No result or delivery guarantee should be assumed when an API is unavailable.
+The recorder calls the original fetch for its own requests. It uses a simple text POST and omits credentials and referrers. When the page is left, one last request of at most 12 kB uses keepalive fetch. Ordinary requests do not, because the browser gives a page 64 kB of keepalive data in all and your own beacons need it. A request that your code cancels, or that is cut because the visitor leaves, is not reported. Blocked requests may produce native browser diagnostics. No result or delivery guarantee should be assumed when an API is unavailable.
 
 ## Map a minified release
 
@@ -24,7 +24,7 @@ Generate version 3 maps next to the bundles in a private build directory. Use un
 docker compose run --rm --no-deps -v "$PWD/build:/maps:ro" collector vigla sourcemaps upload --app shop --release r42 /maps
 ```
 
-Use the same release in init. With only one browser app, `--app` is optional. Upload before events arrive. Existing rows are not remapped. The collector matches bundle basenames and keeps file basenames, mappings and symbol names without embedded source text. Without a usable map the alert reports an unreadable location.
+Upload the file names as they are served, hashes included. Use the same release in init. With only one browser app, `--app` is optional. Upload before events arrive. Existing rows are not remapped. The collector matches bundle basenames and keeps file basenames, mappings and symbol names without embedded source text. Without a usable map the alert reports an unreadable location.
 
 ## Demo
 

@@ -1,9 +1,9 @@
 # How an incident travels
 
-1. A recorder creates a version 1 event. The shared core scrubs it, normalizes variable message parts and fingerprints the technical name, type, top app files and functions. The collector includes its own app ID when grouping. Neither release nor source offsets split an issue.
+1. A recorder creates a version 1 event. The shared core scrubs it, normalizes variable message parts and fingerprints the technical name, type, top app files and functions. The collector includes its own app ID when grouping. A release does not split an issue. A source line does so only when no word of the message was recognized, because the place is then all that separates two failures. A failed request is grouped by its path with numbers removed, and a failed file by its path.
 2. Delivery is asynchronous. A text POST to /api/v1/ingest contains a public key and an events array. Heartbeats use /api/v1/heartbeat. The browser uses its captured fetch function so its own sends bypass its network wrapper. Ordinary sends time out after three seconds. The collector returns enabled, sample_rate and max_per_minute.
 3. The collector checks the socket and app budgets, origin binding, structure and byte limits before the batch transaction. It rescrubs, maps eligible browser frames and deduplicates event IDs within an app. SQLite WAL stores the events, issues, signals, alert jobs, channel attempts and heartbeat state. Run one collector per volume. Keep that volume on local disk.
-4. New issues, regressions, counts of 10, 100 and 1000, and heartbeat transitions generate signals. The worker polls every half second. It skips muted issues, caps each app at six notices per rolling hour and defers one count summary until space becomes available. Failed channel attempts retry up to five times at 10, 20, 40, 80 and 160 seconds. Failures are visible to the watchdog.
+4. New issues, regressions, counts of 10, 100 and 1000, and heartbeat transitions generate signals. The worker polls every half second. It skips muted issues, caps each app at six notices per rolling hour and defers one count summary until space becomes available. Failed channel attempts retry up to twelve times, from 10 seconds to one hour apart, for about four and a half hours in all. Failures are visible to the watchdog.
 5. The rule catalogue selects what happened, an estimate and one action. Unknown is explicit. No network explainer is used. Phone links use HMAC-SHA-256 over issue and expiry. The server verifies the signature on GET and each POST, escapes content and serves a script-free page with a nonce for styling.
 6. The watchdog probes health, posts a canary, authenticates the readback and checks the latest channel outcomes. Its own heartbeat runs independently of the probe result. A second machine and independent delivery configuration reduce shared failure modes. If both machines go down together, monitoring also stops.
 
@@ -12,16 +12,17 @@
 | Boundary | Limit |
 | --- | --- |
 | Event | 32 KiB serialized UTF-8, 500 message characters, 50 frames, 30 breadcrumbs of at most 200 characters |
-| Recorder | 30 pending events, 20 per batch, 60,000 event bytes per send, 30 attempted events per rolling minute including retries |
+| Recorder | 30 pending events of which at most one heartbeat, 20 per batch, 60,000 event bytes per send (12,000 when a page is left, 24,000 when a process ends), 30 attempted events per rolling minute including retries |
 | Repetition | Three records per fingerprint per session, up to 512 tracked fingerprints. Heartbeats are separate. |
 | Capture work | Up to 60 guarded captures per second, bounded stack and input lengths. This is a work cap, not a hard real-time guarantee. |
 | Retry | Exponential delay from one second with jitter, at most five minutes |
-| Ingest | 240 requests per socket address and 1200 events per key per minute. A reverse proxy shares one address budget. Forwarded addresses are ignored. |
+| Ingest | 240 requests per socket address and 1200 events per key per minute. Behind a reverse proxy set `VIGLA_TRUST_PROXY=1`, which takes the visitor from the last `X-Forwarded-For` entry. Without it all visitors share one budget. |
+| Storage | 20,000 events and 5,000 issues per app (`VIGLA_MAX_EVENTS`, `VIGLA_MAX_ISSUES`), checked every minute. Heartbeats and canaries are kept for one hour. |
 | Maps | Version 3, 8 MiB per uploaded file, at most ten frames and three bundle maps considered per event |
 
 ## Reproduce
 
-From a clean checkout with Node 26 and npm, run the following. Browser installation can require system libraries. The test config falls back to system Chromium if the Playwright binary is absent.
+From a clean checkout with Node.js 22.13 or later and npm, run the following. Browser installation can require system libraries. The test config falls back to system Chromium if the Playwright binary is absent.
 
 ```sh
 npm install

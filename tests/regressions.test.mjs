@@ -1,6 +1,6 @@
-// Regressions found in review, see docs/REVIEW-REPORT.md. All failed on the first
-// build except three guards: the parsing speed, the host rejection handler and
-// the hostile collectors under Node.
+// Regressions found in review, see docs/REVIEW-REPORT.md. They failed on the
+// first build, except four guards: the parsing speed, the host rejection
+// handler, the hostile collectors under Node, and the validity of all output.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
@@ -61,6 +61,14 @@ test("ordinary file and page paths stay readable", () => {
     assert.equal(page(p), p);
 });
 
+test("a very long path keeps its file name and stays within the limit", () => {
+  const e = event();
+  e.error.frames[0].file = "/ab c".repeat(99) + "/" + "x".repeat(90) + ".js";
+  const cleaned = clean(e);
+  assert.ok(valid(cleaned));
+  assert.match(cleaned.error.frames[0].file, /\/x{90}\.js$/);
+});
+
 test("keys and names inside a path are still removed", () => {
   assert.equal(page("/reset/Ab3dE9fGh1JkLmN0pQrStU"), "/reset/~");
   assert.equal(page("/reset/" + "k".repeat(24)), "/reset/~");
@@ -70,6 +78,12 @@ test("keys and names inside a path are still removed", () => {
   );
   assert.equal(page("/call/6946000000"), "/call/~");
   assert.equal(page("/u/%CE%9C%CE%B1%CF%81%CE%AF%CE%B1"), "/u/~");
+  for (const name of [
+    "6946000000",
+    "GR1601101250000000012300695",
+    "eyJhbGc.eyJz",
+  ])
+    assert.doesNotMatch(file("/a/" + name + ".js"), /694|GR16|eyJ/);
   assert.equal(file("/a/person@domain.test.js"), "/a/~");
   assert.equal(file("/a/Μαρία.js"), "/a/~.js");
 });
@@ -714,4 +728,85 @@ test("Alektor installed by npm is found on Windows", async (t) => {
     "--url",
     "https://host/",
   ]);
+});
+
+test("whatever the recorder produces, the collector accepts", () => {
+  // One refused event would hold back its whole batch at every retry.
+  const parts = [
+    "a",
+    "Z9",
+    "/",
+    "\\",
+    ".js",
+    "ω",
+    "Μαρία",
+    "é",
+    "😀",
+    "\ud800",
+    " ",
+    "@",
+    "%41",
+    "?",
+    "7",
+    "~",
+    '"',
+    "\n",
+    "<",
+    "node_modules",
+    "C:\\Users\\",
+    "/home/",
+  ];
+  let seed = 7;
+  const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const text = () =>
+    Array.from(
+      { length: random(4) ? random(12) : random(900) },
+      () => parts[random(parts.length)],
+    ).join("");
+  for (let round = 0; round < 400; round++) {
+    let body;
+    const s = session(
+      {
+        key: "k",
+        endpoint: "http://localhost",
+        release: text().slice(0, 64),
+        env: text().slice(0, 64),
+        route: text().slice(0, 64),
+      },
+      random(2) ? "node" : "browser",
+      () => ({ path: text(), language: text(), browser: text(), os: text() }),
+      (_, sent) => {
+        body = sent;
+        return new Promise(() => {});
+      },
+      (f) => setImmediate(f),
+    );
+    for (let i = 0; i < 31; i++)
+      s.crumb("click", text(), {
+        tag: text(),
+        id: text(),
+        path: text(),
+        status: text(),
+      });
+    const err = new Error(text());
+    err.name = text();
+    err.stack = Array.from(
+      { length: 8 },
+      () => `    at ${text()} (/${text()}:${random(99)}:1)`,
+    ).join("\n");
+    s.capture(err);
+    s.check(text(), () => false);
+    s.record("resource", text(), text(), [
+      { file: "/" + text(), fn: text(), line: 0, col: 0, in_app: true },
+    ]);
+    s.flush(async (_, sent) => {
+      body = sent;
+      return {};
+    });
+    const { events } = JSON.parse(body);
+    assert.equal(events.length, 3);
+    for (const e of events)
+      assert.ok(valid(e), JSON.stringify(e).slice(0, 2000));
+    s.disable();
+  }
 });

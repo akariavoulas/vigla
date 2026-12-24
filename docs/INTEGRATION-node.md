@@ -1,6 +1,6 @@
 # Node.js recorder
 
-Use Node.js 26. Run `npm install && npm run build` in the checkout. Run `docker compose exec collector vigla app create worker --lang en` for a server app, without a browser origin. Set the public collector URL before creating the app.
+The recorder runs inside programs on Node.js 18 or later. Building this checkout needs Node.js 22.13 or later. The package is an ES module: a CommonJS program on Node 18 or 20 loads it with `await import("@vigla/node")`. Run `npm install && npm run build` in the checkout. Run `docker compose exec collector vigla app create worker --lang en` for a server app, without a browser origin. Set the public collector URL before creating the app.
 
 In your server project run `npm install /path/to/vigla/packages/node`. Import `import * as Vigla from '@vigla/node'` and paste the printed init line near the start of the server entry point. Use a short release and environment label. Keep the built package intact, including dist/crash.js. Exclude it from single-file bundling. Use the Node runtime for Next.js server code.
 
@@ -9,6 +9,8 @@ In your server project run `npm install /path/to/vigla/packages/node`. Import `i
 - Run a deliberate invariant check, for example `Vigla.check("Totals", () => actual === expected)`. This observes false results, thrown exceptions and rejected promises. Arbitrary incorrect outputs need such a check.
 - `Vigla.disable()` stops this process's recorder session. The remote switch takes effect on receipt of the next successful configuration response.
 
-The recorder subscribes to uncaughtExceptionMonitor. It preserves the host's decision to exit or recover. Unhandled rejections that become fatal are observed here. A host rejection listener or nonfatal rejection mode can prevent observation. Ordinary sends use unreferenced timers and sockets. A fatal send uses a separate silent helper with a 2.5 s deadline. Exiting quickly, blocked child processes and abrupt machine shutdown can lose data.
+The recorder subscribes to uncaughtExceptionMonitor. It preserves the host's decision to exit or recover. Unhandled rejections that become fatal are observed here. When your program has its own `unhandledRejection` listener the recorder listens beside it, and stops when you remove yours, so the default is never changed. With `--unhandled-rejections=warn` or `none` and no listener, a rejection is not observed. Ordinary sends use unreferenced timers and sockets. Whatever is still waiting when the process ends goes to a separate silent helper with a 2.5 s deadline: after a crash, after `process.exit`, and after a short program that simply ends. A killed process, a crash of the engine itself (out of heap memory, a native fault), blocked child processes and a power loss send nothing. Only a missing heartbeat reveals those.
+
+In Electron and in single-file executables the helper is not started, because it would start your application again. Use `persist: true` there: the crash is delivered at the next start.
 
 The default queue lives in memory. With `persist: true`, a dedicated private directory stores scrubbed unsent events. Set `directory` to a separate path per process, default .vigla-queue. Avoid shared or untrusted directories. The queue is unencrypted, writes are asynchronous and crash recovery is best effort. Replays use the current session ID. [Privacy](PRIVACY.md) covers the trade-offs.

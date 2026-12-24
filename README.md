@@ -8,7 +8,7 @@ When a user reports a broken page, you often need to know what happened just bef
 
 ## Try it locally
 
-From the repository root with Node.js 26 and npm, run the following command.
+From the repository root with Node.js 22.13 or later and npm, run the following command.
 
 ```sh
 npm install && npm run build && npm run smoke

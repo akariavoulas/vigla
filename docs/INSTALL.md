@@ -1,10 +1,10 @@
 # Install from this private checkout
 
-Use a Linux machine with Docker Engine and Compose v2, or Node.js 26 with npm. Run commands at the repository root. No registry package or release is required.
+Use a Linux machine with Docker Engine and Compose v2, or Node.js 22.13 or later with npm (26 is what the image uses). Run commands at the repository root. No registry package or release is required.
 
 ## First alert on one machine
 
-With Node.js 26, this command installs dependencies, builds every workspace, starts a temporary collector and checks the first alert.
+This command installs dependencies, builds every workspace, starts a temporary collector and checks the first alert.
 
 ```sh
 npm install && npm run build && npm run smoke
@@ -34,12 +34,15 @@ incidents.example.org {
 
 ```sh
 export VIGLA_URL=https://incidents.example.org
+export VIGLA_TRUST_PROXY=1
 docker compose up -d --build --wait
 curl -fsS http://127.0.0.1:3000/health
 docker compose exec collector vigla app create shop --origin https://shop.example.org --lang en
 docker compose exec collector vigla test shop
 docker compose exec collector vigla status
 ```
+
+`VIGLA_TRUST_PROXY=1` counts requests per visitor by the address the proxy reports. Set it only when the proxy is the single way in. Without it one visitor can use up the limit of all.
 
 The test is queued. Check status again after a few seconds. A delivery row with `ok=1` means the channel accepted the alert. Confirm arrival on the phone and open the link. If the test command fails, check that the running service received a channel configuration. If delivery fails, verify network access and status. Recreate the service after changing environment settings. The target under normal conditions is ten seconds. An accepted request does not guarantee phone delivery.
 
@@ -59,13 +62,13 @@ docker compose exec collector vigla link ISSUE_ID
 
 Use an ID from status. Links allow reading and changing just that issue for 24 hours. Treat them as private. Off takes effect at the next successful exchange. Turning an app back on requires a new recorder session. Status includes recent issues, heartbeats and delivery results. No HTTP admin API is exposed.
 
-The container runs as UID 1000. Keep the named volume mounted at `/data` and accessible only to the service. Back it up consistently with SQLite, including the signing material. To take a file snapshot, stop the collector first. Restart with `docker compose up -d`. Avoid deleting the volume. Event and issue retention default to 30 and 180 days. Set positive `VIGLA_EVENT_DAYS` and `VIGLA_ISSUE_DAYS` if needed.
+The container runs as UID 1000. Keep the named volume mounted at `/data` and accessible only to the service. Back it up consistently with SQLite, including the signing material. To take a file snapshot, stop the collector first. Restart with `docker compose up -d`. Avoid deleting the volume. Event and issue retention default to 30 and 180 days. Set positive `VIGLA_EVENT_DAYS` and `VIGLA_ISSUE_DAYS` if needed. Each app also has a ceiling of 20,000 events and 5,000 issues, `VIGLA_MAX_EVENTS` and `VIGLA_MAX_ISSUES`.
 
 For a local installation outside Docker use `node apps/collector/dist/index.js serve` after the npm build. Run `node apps/collector/dist/index.js` followed by the same CLI arguments in another terminal. It listens on all interfaces on PORT (default 3000). Restrict network access. Set VIGLA_DATA to a dedicated directory, since the collector sets its permissions to 0700. The default is .data.
 
 ## Put the watchdog on a second machine
 
-First verify delivery on every configured channel. Use the same checkout with Node 26 on a separate always-on machine, with its own independently supplied phone configuration. Build there with `npm ci && npm run build`. From its repository root, pipe enrollment directly from the collector host using your existing authenticated SSH access. Replace the host and directory with your deployment values. Never redirect the pipeline to a terminal or a log.
+First verify delivery on every configured channel. Use the same checkout with Node.js 22.13 or later on a separate always-on machine, with its own independently supplied phone configuration. Build there with `npm ci && npm run build`. From its repository root, pipe enrollment directly from the collector host using your existing authenticated SSH access. Replace the host and directory with your deployment values. Never redirect the pipeline to a terminal or a log.
 
 ```sh
 ssh collector-host 'cd /srv/vigla && docker compose exec -T collector vigla watchdog export --lang en' | node apps/watchdog/dist/index.js install
