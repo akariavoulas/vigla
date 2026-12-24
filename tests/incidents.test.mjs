@@ -31,6 +31,8 @@ const cases = [
   ["call stack", "Too many steps"],
   ["CORS", "Browser blocked access"],
   ["SyntaxError", "Instructions unreadable"],
+  ["failed connection", "Connection failed"],
+  ["ReferenceError", "Part of the app is missing"],
 ];
 for (const [input, what] of cases)
   test("EN and EL · " + what, () => {
@@ -41,7 +43,7 @@ for (const [input, what] of cases)
       e.error.name = input.split(" ")[1];
     }
     if (["check", "sdk_error"].includes(input)) e.type = input;
-    if (input === "SyntaxError") e.error.name = input;
+    if (/^(?:Syntax|Reference)Error$/.test(input)) e.error.name = input;
     const en = explain(clean(e), false),
       el = explain(clean(e), true);
     assert.equal(en.what, what);

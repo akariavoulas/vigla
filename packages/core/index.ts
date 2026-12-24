@@ -57,32 +57,115 @@ export interface EventV1 {
   };
   interval?: number;
 }
-export function scrub(input: string) {
-  return (
-    input
-      .slice(0, 2048)
-      .replace(/[?#][^\s]*/g, "")
-      .replace(/((?:\/home\/|\/Users\/|\\Users\\))[^/\\]+/gi, "$1~")
-      .replace(/(https?:\/\/)[^/\s@]+@/gi, "$1")
-      .replace(/bearer\s+\S+|eyJ[\w-]*\.[\w-]+\.[\w-]+/gi, "~")
-      // Scan each path segment once. Unanchored searches for a missing @
-      // or percent escape previously rescanned every suffix of a long token.
-      .replace(/[^/\\\s]+/g, (part) =>
-        /@|%[a-f\d]{2}/i.test(part) ? "~" : part,
-      )
-      .replace(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}/gi, "~")
-      .replace(
-        /(?:\d{1,3}\.){3}\d{1,3}|(?:[\da-f]{0,4}:){2,7}[\da-f]{0,4}/gi,
-        "~",
-      )
-      .replace(/\b[\da-f]{16,}|[A-Za-z0-9_+/-]{24,}={0,2}/gi, "~")
-      .replace(/\+?\d(?:[ ().-]{0,3}\d){6,}/g, "~")
-      .replace(/[^ -~]+/g, "~")
-  );
+export function scrub(input: string, tokens = true) {
+  const text = input
+    .slice(0, 2048)
+    .replace(/[?#][^\s]*/g, "")
+    .replace(/((?:\/home\/|\/Users\/|\\Users\\))[^/\\]+/gi, "$1~")
+    .replace(/(https?:\/\/)[^/\s@]+@/gi, "$1")
+    .replace(/bearer\s+\S+|eyJ[\w-]*\.[\w-]+\.[\w-]+/gi, "~")
+    // Scan each path segment once. Unanchored searches for a missing @
+    // or percent escape previously rescanned every suffix of a long token.
+    .replace(/[^/\\\s]+/g, (part) => (/@|%[a-f\d]{2}/i.test(part) ? "~" : part))
+    .replace(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}/gi, "~")
+    .replace(
+      /(?:\d{1,3}\.){3}\d{1,3}|(?:[\da-f]{0,4}:){2,7}[\da-f]{0,4}/gi,
+      "~",
+    )
+    .replace(/\b[\da-f]{16,}/gi, "~");
+  return (tokens ? text.replace(/[A-Za-z0-9_+/-]{24,}={0,2}/g, "~") : text)
+    .replace(/\+?\d(?:[ ().-]{0,3}\d){6,}/g, "~")
+    .replace(/[^ -~]+/g, "~");
+}
+// A slash is part of the base64 alphabet, so the token rule above would treat
+// "/srv/app/services/orders" as one long key. In a path each segment is judged
+// alone: 24 key characters, or 16 that mix upper case, lower case and digits.
+// Two capitalized words, as in "Maria-Papadopoulou", are taken for a name.
+function path(value: string) {
+  return scrub(value, false)
+    .replace(/%[\da-f]{2}/gi, "~")
+    .replace(/[^/\\]+/g, (part) =>
+      /^[A-Z][a-z]+(?:[-_.+ ][A-Z][a-z]+)+$/.test(part) ? "~" : part,
+    )
+    .replace(/[\w+=-]{16,}/g, (part) =>
+      part.length >= 24 ||
+      (/\d/.test(part) && /[a-z]/.test(part) && /[A-Z]/.test(part))
+        ? "~"
+        : part,
+    )
+    .slice(0, 400);
+}
+// The name of a source file comes from the build, not from a person. Bundlers
+// put a hash in it, and source maps are found by it, so it has to stay whole.
+function sourceFile(value: string) {
+  const name = value.replace(/[?#].*$/s, "").match(/[^/\\]*$/)![0];
+  return /^(?=.*[a-z].*\.)[\w.~+-]{1,120}\.(?:[cm]?[jt]sx?|css|vue|svelte)$/i.test(
+    name,
+  )
+    ? path(value).replace(/[^/\\]*$/, name)
+    : path(value);
+}
+// Identifiers written in source code: Order.pay, new Order, Object.<anonymous>.
+function identifier(value: string, n: number) {
+  const s = value.slice(0, n);
+  return /^(?:new |async )?[a-z_$#<][\w$.<>#]*(?: \[as [\w$.]+\])?$/i.test(s) &&
+    !/\d{7}|[\da-f]{16}/i.test(s)
+    ? s
+    : "~";
+}
+// The label of an explicit check is written by the developer and is the only
+// thing that tells two checks apart, so letters of any script and spaces stay.
+function checkName(value: string) {
+  const s = value.slice(0, 64);
+  const plain = s.replace(/[^ -~]/g, "x");
+  return scrub(plain, false) === plain
+    ? s.replace(/[^\p{L}\p{M}\p{N} _.~-]+/gu, "~")
+    : "~";
 }
 // Keep diagnostic terms only. Arbitrary prose may itself be personal data.
 const terms =
-  /\b(?:cannot|read|reading|properties|property|of|null|undefined|is|not|a|an|function|object|error|failed|fetch|networkerror|network|timeout|timed|out|aborted|server|unreachable|script|link|style|image|img|resource|load|quota|exceeded|memory|heap|permission|denied|unexpected|token|json|parse|invalid|syntax|missing|module|file|find|database|connection|refused|port|in|use|certificate|expired|stack|maximum|call|size|check|rejected|promise|offline|blocked|cors|security|operation|supported|access|notallowederror|econnrefused|econnreset|enotfound|enospc|enoent|eacces|eaddrinuse|etimedout|module_not_found|cert_has_expired|5\d\d)\b/gi;
+  /\b(?:cannot|read|reading|properties|property|of|null|undefined|is|not|a|an|function|object|error|failed|fetch|networkerror|network|timeout|timed|out|aborted|server|unreachable|script|link|style|image|img|resource|load|quota|exceeded|memory|heap|permission|denied|unexpected|token|json|parse|invalid|syntax|missing|module|file|find|database|connection|refused|port|in|use|certificate|expired|stack|maximum|call|size|check|rejected|promise|offline|blocked|cors|security|operation|supported|access|notallowederror|econnrefused|econnreset|enotfound|enospc|enoent|eacces|eaddrinuse|etimedout|module_not_found|cert_has_expired|found|defined|allowed|forbidden|unauthorized|lost|closed|save|array|length|range|required|exist|exists|already|too|much|many|recursion|allocation|5\d\d)\b/gi;
+// Greek diagnostic words become their English equivalents on the device. The
+// output is still a closed list of technical words: no Greek text is sent.
+const greek: [RegExp, string][] = [
+  [/(?:εληξ|ληξη|υπερβ)[α-ω]* (?:[α-ω]+ )?(?:χρον|αναμον)/, "timed out"],
+  [/ (?:αποτυχ|απετυχ)/, "failed"],
+  [/ (?:σφαλμα|λαθοσ|λαθη)/, "error"],
+  [/ συνδε[σθ]/, "connection"],
+  [/ (?:αποσυνδε|χαθηκ)/, "lost"],
+  [/ βασ(?:η|ησ|εισ) (?:δεδομεν|τησ? |[α-ω]*$)/, "database"],
+  [/ αρχει/, "file"],
+  [/ (?:δεν|μη|μην) /, "not"],
+  [/ βρεθηκ/, "found"],
+  [/ λειπ/, "missing"],
+  [/ ακυρ/, "invalid"],
+  [/ (?:αδεια|δικαιωμα)/, "permission"],
+  [/ (?:αρνη|απορριφθ|απαγορευ)/, "denied"],
+  [/ προσβασ/, "access"],
+  [/ μνημη/, "memory"],
+  [/ δικτυ/, "network"],
+  [/ (?:διακομιστ|εξυπηρετητ)/, "server"],
+  [/ πιστοποιητικ/, "certificate"],
+  [/ αποθηκευ/, "save"],
+  [/ φορτω/, "load"],
+];
+function words(value: string) {
+  const text = value.slice(0, 2048);
+  const found: string[] = scrub(text).match(terms) || [];
+  if (/[\u0370-\u03ff]/.test(text)) {
+    const plain =
+      " " +
+      text
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
+        .replace(/ς/g, "σ")
+        .replace(/[^α-ω]+/g, " ")
+        .trim();
+    for (const [re, term] of greek) if (re.test(plain)) found.push(term);
+  }
+  return found.join(" ").slice(0, 500);
+}
 function label(value: string, n = 64) {
   const s = scrub(value);
   return /^[a-z][\w.-]*(?: \d{1,3})?$/i.test(s) && !s.includes(".")
@@ -92,10 +175,6 @@ function label(value: string, n = 64) {
 export function clean(e: EventV1): EventV1 {
   const c = e.context,
     err = e.error;
-  const path = (s: string) =>
-    scrub(s)
-      .replace(/%[\da-f]{2}/gi, "~")
-      .slice(0, 400);
   const version = (s: string) =>
     scrub(s)
       .replace(/[^\w.~-]/g, "~")
@@ -116,11 +195,18 @@ export function clean(e: EventV1): EventV1 {
       browser: label(c.browser),
     },
     error: {
-      name: label(err.name, 80),
-      message: (scrub(err.message).match(terms) || []).join(" ").slice(0, 500),
-      frames: err.frames
-        .slice(0, 50)
-        .map((f) => ({ ...f, file: path(f.file), fn: label(f.fn, 100) })),
+      name:
+        e.type === "check"
+          ? checkName(err.name)
+          : err.name.includes(".")
+            ? "~"
+            : identifier(err.name, 80),
+      message: words(err.message),
+      frames: err.frames.slice(0, 50).map((f) => ({
+        ...f,
+        file: sourceFile(f.file),
+        fn: f.fn && identifier(f.fn, 100),
+      })),
     },
     breadcrumbs: e.breadcrumbs.slice(-30).map((b) => {
       // A token or account number may be split over several metadata fields.
@@ -263,7 +349,15 @@ export function fingerprint(e: EventV1, app = "") {
     e.error.frames
       .filter((f) => f.in_app)
       .slice(0, 3)
-      .map((f) => [f.file, f.fn]),
+      .map((f, i) => [
+        // One endpoint is one problem, whichever record it was asked for.
+        e.type === "http" ? f.file.replace(/[^/]*\d[^/]*/g, "~") : f.file,
+        f.fn,
+        // When nothing in the message was recognized, the place of the throw
+        // is all that separates two failures in the same function. Splitting
+        // an issue on a new release is better than hiding a second problem.
+        ...(i || msg ? [] : [f.line, f.col]),
+      ]),
   ]);
   let a = 2166136261,
     b = 5381;

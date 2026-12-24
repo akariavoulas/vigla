@@ -15,6 +15,8 @@ import { valid } from "../../packages/core/index.js";
 import { same, watcher, Store } from "./store.js";
 export { Store } from "./store.js";
 const limit = 20 * 32768 + 512;
+// A person opens this from an old notification on a phone.
+const expired = `<!doctype html><html lang="en"><head><title>Link expired</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><main><h1>This link has expired</h1><p>Links from an alert open the incident for 24 hours. The incident itself is kept. The collector can print a new link with <code>vigla status</code> and <code>vigla link ID</code>.</p><section lang="el"><h2>Ο σύνδεσμος έληξε</h2><p>Οι σύνδεσμοι των ειδοποιήσεων ισχύουν για 24 ώρες. Το συμβάν δεν έχει χαθεί. Ο συλλέκτης δίνει νέο σύνδεσμο με <code>vigla status</code> και <code>vigla link ID</code>.</p></section></main></body></html>`;
 class Gate {
   private counts = new Map<string, number>();
   private window = 0;
@@ -44,9 +46,21 @@ export function collector(
   perClient = 240,
   perKey = 1200,
   routes?: Channels,
+  proxied = process.env.VIGLA_TRUST_PROXY === "1",
 ) {
   const clients = new Gate(),
     keys = new Gate();
+  // Behind a reverse proxy every visitor has the address of the proxy, and one
+  // of them could use up the budget of all. The last entry is the one that the
+  // proxy itself wrote. The address stays in memory in both cases.
+  function client(req: IncomingMessage) {
+    const chain = proxied && req.headers["x-forwarded-for"];
+    return (
+      (chain && String(chain).split(",").at(-1)!.trim().slice(0, 64)) ||
+      req.socket.remoteAddress ||
+      ""
+    );
+  }
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const send = (status: number, obj: unknown = {}) => {
       res.writeHead(status, {
@@ -88,7 +102,15 @@ export function collector(
     const match = p.match(/^\/i\/([a-f0-9-]{36})(?:\/(mute|resolve))?$/);
     if (match) {
       const [, id, action] = match;
-      if (!store.authorized(id, url)) return send(403);
+      if (!store.authorized(id, url)) {
+        res.writeHead(403, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Content-Security-Policy": "default-src 'none'",
+        });
+        res.end(expired);
+        return;
+      }
       const issue = store.issue(id);
       if (!issue) return send(404);
       const nonce = randomBytes(16).toString("base64");
@@ -119,9 +141,7 @@ export function collector(
       !["/api/v1/ingest", "/api/v1/heartbeat"].includes(p)
     )
       return send(404);
-    if (
-      !clients.accept(req.socket.remoteAddress || "", 1, perClient, store.now())
-    )
+    if (!clients.accept(client(req), 1, perClient, store.now()))
       return send(429);
     if (Number(req.headers["content-length"]) > limit) return send(413);
     const data = await body(req);
@@ -193,14 +213,24 @@ export function collector(
     server.on("close", () => clearInterval(poll));
   }
   server.maxConnections = 256;
-  const daily = setInterval(() => {
+  const tidy = (work: () => void) => () => {
     try {
-      store.retain();
+      work();
     } catch {
       console.warn("Retention failed");
     }
-  }, 86400000).unref();
-  server.on("close", () => clearInterval(daily));
+  };
+  const retain = tidy(() => store.retain());
+  // Also at start: a machine that restarts every day never reaches 24 hours.
+  retain();
+  const timers = [
+    setInterval(retain, 86400000).unref(),
+    setInterval(
+      tidy(() => store.trim()),
+      60000,
+    ).unref(),
+  ];
+  server.on("close", () => timers.forEach((t) => clearInterval(t)));
   return Object.assign(server, { drain: () => delivery });
 }
 export function cli(s: Store, args: string[]) {
@@ -284,7 +314,12 @@ if (
   try {
     const s = new Store();
     if (process.argv[2] === "serve") {
-      const service = collector(s, 240, 1200, channels(process.env));
+      const routes = channels(process.env);
+      if (!Object.keys(routes).length)
+        console.warn(
+          "No alert channel is configured, so no alert can be sent / Δεν έχει οριστεί κανάλι, άρα δεν φεύγει καμία ειδοποίηση",
+        );
+      const service = collector(s, 240, 1200, routes);
       service.listen(Number(process.env.PORT || 3000), "0.0.0.0");
       process.once("SIGTERM", () =>
         service.close(() => void service.drain().then(() => s.db.close())),

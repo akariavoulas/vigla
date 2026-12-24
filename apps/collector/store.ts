@@ -32,10 +32,12 @@ export type App = {
 export class Store {
   db: DatabaseSync;
   secret: string;
+  private started: number;
   constructor(
     readonly dir = process.env.VIGLA_DATA || ".data",
     readonly now = Date.now,
   ) {
+    this.started = now();
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);
     const path = join(dir, "signing");
@@ -192,11 +194,13 @@ export class Store {
     if (wasQuiet) this.transition(app, "back");
   }
   quiet(grace = 60000) {
+    // Nobody could be heard while the collector itself was down. Count the
+    // silence from its own start, or every restart would accuse every app.
     for (const row of this.db
       .prepare(
-        "SELECT app FROM beats JOIN apps ON beats.app=apps.id WHERE enabled=1 AND quiet=0 AND at+CASE WHEN app='watchdog' THEN 900000 ELSE 2*interval+? END<=?",
+        "SELECT app FROM beats JOIN apps ON beats.app=apps.id WHERE enabled=1 AND quiet=0 AND max(at,?)+CASE WHEN app='watchdog' THEN 900000 ELSE 2*interval+? END<=?",
       )
-      .all(grace, this.now())) {
+      .all(this.started, grace, this.now())) {
       this.transition(String(row.app), "quiet");
       this.db.prepare("UPDATE beats SET quiet=1 WHERE app=?").run(row.app);
     }
@@ -229,6 +233,30 @@ export class Store {
         .prepare("DELETE FROM issues WHERE last<?")
         .run(this.now() - 86400000 * lifetime);
     this.db.exec("PRAGMA wal_checkpoint(PASSIVE)");
+  }
+  // Ingest keys are public. Without a ceiling one key can write about 38 GB in
+  // a day, all of it inside the accepted rate. The oldest rows make room.
+  trim(
+    events = Number(process.env.VIGLA_MAX_EVENTS || 20000),
+    issues = Number(process.env.VIGLA_MAX_ISSUES || 5000),
+  ) {
+    if (!(events > 0 && issues > 0)) throw Error("Invalid ceiling");
+    // Heartbeats and canaries have done their work once they are counted.
+    this.db
+      .prepare("DELETE FROM events WHERE issue IS NULL AND at<?")
+      .run(this.now() - 3600000);
+    for (const { id } of this.db.prepare("SELECT id FROM apps").all()) {
+      this.db
+        .prepare(
+          "DELETE FROM events WHERE rowid IN (SELECT rowid FROM events WHERE app=? ORDER BY at DESC,rowid DESC LIMIT -1 OFFSET ?)",
+        )
+        .run(id, events);
+      this.db
+        .prepare(
+          "DELETE FROM issues WHERE rowid IN (SELECT rowid FROM issues WHERE app=? AND state!='muted' ORDER BY last DESC,rowid DESC LIMIT -1 OFFSET ?)",
+        )
+        .run(id, issues);
+    }
   }
 }
 

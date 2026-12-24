@@ -44,12 +44,6 @@ const rules: Rule[] = [
     "Χωρίς σύνδεση|Η συσκευή ίσως είναι εκτός δικτύου|Έλεγξε τη σύνδεση",
   ],
   [
-    /network|failed fetch/i,
-    "likely",
-    "Request failed|The connection may have failed|Try from another network",
-    "Αποτυχία αιτήματος|Πιθανή διακοπή σύνδεσης|Δοκίμασε από άλλο δίκτυο",
-  ],
-  [
     /null|undefined/i,
     "likely",
     "Missing value|The app expected more data|Check for empty results",
@@ -74,7 +68,7 @@ const rules: Rule[] = [
     "Η μνήμη εξαντλήθηκε|Ίσως αυξήθηκαν οι ανάγκες μνήμης|Έλεγξε τη χρήση μνήμης",
   ],
   [
-    /eacces|permission denied|notallowederror/i,
+    /eacces|(?:permission|access) denied|not permission|notallowederror|forbidden|unauthorized/i,
     "likely",
     "Access denied|Permission may be missing|Check access rights",
     "Άρνηση πρόσβασης|Ίσως λείπει άδεια|Έλεγξε τα δικαιώματα",
@@ -92,7 +86,7 @@ const rules: Rule[] = [
     "Λείπει τμήμα|Πιθανή ατελής εγκατάσταση|Έλεγξε τα εγκατεστημένα αρχεία",
   ],
   [
-    /enoent|missing file/i,
+    /enoent|missing file|file (?:missing|not found)/i,
     "likely",
     "File unavailable|A file may have moved|Check its location",
     "Μη διαθέσιμο αρχείο|Το αρχείο ίσως μετακινήθηκε|Έλεγξε τη θέση του",
@@ -139,6 +133,26 @@ const rules: Rule[] = [
     "Connection lost|The other end may have disconnected|Check service restarts",
     "Χάθηκε η σύνδεση|Η άλλη πλευρά ίσως αποσυνδέθηκε|Έλεγξε για επανεκκινήσεις",
   ],
+  // The general rules for a connection come after every specific one, because
+  // Node reports "fetch failed" together with the exact reason.
+  [
+    /(?:failed|lost|error).*connection|connection.*(?:failed|lost|error)/i,
+    "likely",
+    "Connection failed|Another service may be unavailable|Check that it is running",
+    "Η σύνδεση απέτυχε|Ίσως δεν λειτουργεί άλλη υπηρεσία|Έλεγξε αν λειτουργεί",
+  ],
+  [
+    /network|failed fetch|fetch failed|load failed/i,
+    "likely",
+    "Request failed|The connection may have failed|Try from another network",
+    "Αποτυχία αιτήματος|Πιθανή διακοπή σύνδεσης|Δοκίμασε από άλλο δίκτυο",
+  ],
+  [
+    /^\S+ referenceerror/i,
+    "likely",
+    "Part of the app is missing|A file may not have loaded|Check the last update",
+    "Λείπει κομμάτι της εφαρμογής|Ίσως δεν φορτώθηκε κάποιο αρχείο|Έλεγξε την τελευταία αλλαγή",
+  ],
   [
     /aborted|aborterror/i,
     "certain",
@@ -146,7 +160,7 @@ const rules: Rule[] = [
     "Η ενέργεια σταμάτησε|Το αίτημα ακυρώθηκε|Έλεγξε τι το ακύρωσε",
   ],
   [
-    /call stack|stack size/i,
+    /call stack|stack size|recursion/i,
     "likely",
     "Too many steps|An action may repeat itself|Check for repeated calls",
     "Πάρα πολλά βήματα|Πιθανή επανάληψη ενέργειας|Έλεγξε για επαναλήψεις",

@@ -64,7 +64,9 @@ export function upload(
   }
 }
 export function mapFrames(db: DatabaseSync, app: string, e: EventV1) {
-  if (e.platform !== "browser") return false;
+  // The frame of a failed request or file is an address, not a place in code.
+  if (e.platform !== "browser" || ["http", "resource"].includes(e.type))
+    return false;
   let mapped = false;
   const cache = new Map<string, SourceMap>();
   for (const f of e.error.frames.slice(0, 10)) {

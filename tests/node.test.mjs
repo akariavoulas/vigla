@@ -50,9 +50,12 @@ for (const mode of ["crash", "reject", "handled"])
     assert.equal(baseline.code, mode === "handled" ? 0 : 1);
     assert.deepEqual(withRecorder, baseline);
     await until(() => events(ctx.s).length);
+    // Before Node 26 a throw at the top level of a module is itself reported
+    // as an unhandled rejection by Node.
+    const older = Number(process.versions.node.split(".")[0]) < 26;
     assert.equal(
       events(ctx.s)[0].type,
-      mode === "reject" ? "unhandledrejection" : "error",
+      mode === "reject" || older ? "unhandledrejection" : "error",
     );
   });
 test("unref heartbeat does not prevent exit", { timeout: 2500 }, async (t) => {
@@ -66,9 +69,11 @@ test("hostile objects, invalid init and asynchronous checks", async (t) => {
     out: "",
     err: "",
   });
+  // The two hostile objects are failures of the host and are reported as such.
+  // They used to appear as one fault of the recorder, and the host's were lost.
   assert.deepEqual(
     events(ctx.s).map((e) => e.type),
-    ["sdk_error", "check", "check"],
+    ["error", "error", "check", "check"],
   );
 });
 test("T9 stopped and restarted process with accelerated collector time", async (t) => {

@@ -38,7 +38,11 @@ export function init(input: Options) {
     )
       return;
     const raw = window.fetch;
-    const post = async (url: string, body: string): Promise<Config> => {
+    const post = async (
+      url: string,
+      body: string,
+      keepalive = false,
+    ): Promise<Config> => {
       const ac = new AbortController();
       const tid = setTimeout(() => {
         try {
@@ -53,7 +57,7 @@ export function init(input: Options) {
           credentials: "omit",
           referrerPolicy: "no-referrer",
           redirect: "error",
-          keepalive: true,
+          keepalive,
         });
         if (!r.ok || !r.body || Number(r.headers.get("content-length")) > 1024)
           throw Error();
@@ -105,7 +109,7 @@ export function init(input: Options) {
           online: navigator.onLine,
         };
       },
-      post,
+      (url, body) => post(url, body),
       (f, n) => setTimeout(f, n),
     ));
     const run = s.guard;
@@ -120,37 +124,60 @@ export function init(input: Options) {
     function on(target: EventTarget, key: string, f: (e: any) => void) {
       target.addEventListener(key, (e) => run(() => f(e)), true);
     }
+    // An address without its query, as the place where a request failed. A
+    // data: address is content, not a place, and stays out.
+    const where = (url: unknown) => {
+      const text = url instanceof URL ? url.href : url;
+      if (typeof text !== "string" || text.length > 2048) return "";
+      const u = new URL(text, document.baseURI);
+      return /^http/.test(u.protocol) ? u.pathname.slice(0, 400) : "";
+    };
+    const at = (file: string, fn = "") => [
+      { file, fn, line: 0, col: 0, in_app: true },
+    ];
+    // Failures already reported by the fetch wrapper. The same object comes
+    // back as an unhandled rejection when the host does not catch it.
+    const reported = new WeakSet<object>();
+    let visit = 0;
     on(window, "error", (e) => {
       if (e.target === window) s.capture(e.error || e.message);
       else if (/^(SCRIPT|IMG|LINK)$/.test(e.target?.tagName) && s.budget())
-        s.record("resource", e.target.tagName, "resource load failed");
+        s.record(
+          "resource",
+          e.target.tagName,
+          "resource load failed",
+          at(where(e.target.src || e.target.href)),
+        );
     });
-    on(window, "unhandledrejection", (e) =>
-      s.capture(e.reason, "unhandledrejection"),
-    );
+    on(window, "unhandledrejection", (e) => {
+      if (!reported.has(e.reason)) s.capture(e.reason, "unhandledrejection");
+    });
     on(document, "click", (e) => {
       const t = e.target;
-      if (t instanceof Element)
-        s.crumb("click", "click", {
-          tag: t.tagName.slice(0, 32),
-          id: t.id.slice(0, 64),
-          role: t.getAttribute("role")?.slice(0, 64) || "",
-          name: t.getAttribute("data-vigla-name")?.slice(0, 64) || "",
-        });
+      if (!(t instanceof Element)) return;
+      // A form with a field named "id" or "getAttribute" hides its own
+      // properties behind that field. Ask the platform, not the element.
+      const attribute = (name: string) =>
+        Element.prototype.getAttribute.call(t, name)?.slice(0, 64) || "";
+      s.crumb("click", "click", {
+        tag: t.localName.slice?.(0, 32) || "form",
+        id: attribute("id"),
+        role: attribute("role"),
+        name: attribute("data-vigla-name"),
+      });
     });
     on(document, "visibilitychange", () =>
       s.crumb("lifecycle", document.visibilityState),
     );
-    on(window, "pagehide", () =>
-      s.flush(
-        document
-          .querySelector("meta[name=referrer]")
-          ?.getAttribute("content") === "no-referrer" &&
-          o.endpoint !== location.origin
-          ? (url, b) => navigator.sendBeacon(url, b)
-          : undefined,
-      ),
-    );
+    // A page may have 64 kB of keepalive data under way, and the host's own
+    // sendBeacon and fetch share that. Ordinary sends therefore never use it,
+    // and the last one takes a small part. sendBeacon itself is not an option:
+    // with a no-referrer policy Firefox and Safari send "Origin: null", which
+    // the collector has to refuse.
+    on(window, "pagehide", () => {
+      visit++;
+      s.flush((url, body) => post(url, body, true), 12000);
+    });
     const nav = () =>
       s.crumb("nav", "page", { path: location.pathname.slice(0, 400) });
     nav();
@@ -173,26 +200,38 @@ export function init(input: Options) {
     });
     function network(
       method: string,
-      url: string,
+      path: string,
       began: number,
       status: number,
     ) {
-      const path =
-        typeof url === "string" && url.length <= 2048
-          ? new URL(url, location.origin).pathname.slice(0, 400)
-          : "";
       s.crumb("net", "request", {
         path,
         method: method.slice(0, 12),
         status: String(status),
         duration: String(Math.max(0, Date.now() - began)),
       });
-      if ((status === 0 || status >= 500) && s.budget())
-        s.record(
-          "http",
-          "HTTP",
-          status ? "server " + status : "network failed",
+      const report = () => {
+        if (s.budget())
+          s.record(
+            "http",
+            "HTTP",
+            status ? "server " + status : "network failed",
+            at(path, method.slice(0, 12)),
+          );
+      };
+      if (status >= 500) report();
+      else if (!status) {
+        // Leaving a page cuts its open requests, and Firefox and Safari report
+        // that as a failure before the page is gone. Wait and see.
+        const now = visit;
+        setTimeout(
+          () =>
+            run(() => {
+              if (now === visit) report();
+            }),
+          250,
         );
+      }
     }
     run(() => {
       window.fetch = function (...args) {
@@ -211,13 +250,7 @@ export function init(input: Options) {
                   : u instanceof Request
                     ? u.method
                     : "GET",
-                typeof u === "string"
-                  ? u
-                  : u instanceof Request
-                    ? u.url
-                    : u instanceof URL
-                      ? u.pathname
-                      : "",
+                where(u instanceof Request ? u.url : u),
                 start,
                 status,
               );
@@ -229,7 +262,13 @@ export function init(input: Options) {
               return r;
             },
             (err: unknown) => {
-              done(0);
+              run(() => {
+                // A request that the host cancelled is not a failure.
+                if (err instanceof DOMException && err.name === "AbortError")
+                  return;
+                if (err instanceof Object) reported.add(err);
+                done(0);
+              });
               throw err;
             },
           ) as Promise<Response>;
@@ -240,23 +279,28 @@ export function init(input: Options) {
     run(() => {
       const proto = XMLHttpRequest.prototype,
         open = proto.open,
-        tracked = new WeakMap<XMLHttpRequest, () => void>();
+        tracked = new WeakMap<XMLHttpRequest, (e: Event) => void>();
       proto.open = function (this: XMLHttpRequest, ...args: any[]) {
         const result = Reflect.apply(open, this, args);
         run(() => {
           const start = Date.now();
+          const events = ["load", "error", "timeout", "abort"];
           const previous = tracked.get(this);
-          if (previous) this.removeEventListener("loadend", previous);
+          if (previous)
+            for (const k of events) this.removeEventListener(k, previous);
           const method =
             typeof args[0] === "string" ? args[0].slice(0, 12) : "GET";
-          const path =
-            typeof args[1] === "string"
-              ? args[1].split(/[?#]/, 1)[0].slice(0, 400)
-              : "";
-          const listener = () =>
-            run(() => network(method, path, start, this.status));
+          let path = "";
+          run(() => {
+            path = where(args[1]);
+          });
+          const listener = (e: Event) =>
+            run(() => {
+              if (e.type !== "abort") network(method, path, start, this.status);
+            });
           tracked.set(this, listener);
-          this.addEventListener("loadend", listener, { once: true });
+          for (const k of events)
+            this.addEventListener(k, listener, { once: true });
         });
         return result;
       } as typeof open;

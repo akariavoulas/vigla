@@ -423,7 +423,15 @@ test("opt-in IndexedDB replays without persisting the session identifier", async
   page,
 }) => {
   config.options.persist = true;
-  await page.route("**/api/v1/**", (r) => r.abort());
+  // Refused by the server until the next page has loaded. Leaving makes one last
+  // attempt, which the browser no longer shows to page.route, and that would
+  // deliver the event before the stored copy is needed.
+  let blocked = true;
+  const [handle] = receiver.listeners("request");
+  receiver.removeAllListeners("request");
+  receiver.on("request", (req, res) =>
+    blocked ? req.socket.destroy() : handle(req, res),
+  );
   await load(page);
   await page.click("#check");
   await expect.poll(() => sent.length).toBeGreaterThan(0);
@@ -452,8 +460,8 @@ test("opt-in IndexedDB replays without persisting the session identifier", async
       ),
     )
     .toBe("");
-  await page.unroute("**/api/v1/**");
   await page.reload();
+  blocked = false;
   await expect.poll(() => rows("events").length).toBe(1);
   const after = JSON.parse(rows("events")[0].body);
   expect(after.event_id).toBe(prev.event_id);

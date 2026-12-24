@@ -38,7 +38,31 @@ async function post(url: string, body: unknown, bark = false) {
     if (JSON.parse(text).code !== 200) throw Error();
   } else await r.body?.cancel();
 }
-export function channels(env: NodeJS.ProcessEnv): Channels {
+// npm puts "alektor.cmd" on the PATH of Windows, and Node does not start .cmd
+// files without a shell. Run the script that the .cmd file points to.
+function alektor(env: NodeJS.ProcessEnv, platform: string) {
+  const windows = platform === "win32";
+  for (const dir of (env.PATH || env.Path || "")
+    .split(delimiter)
+    .filter(Boolean))
+    for (const [file, ...rest] of windows
+      ? [
+          [join(dir, "alektor.exe")],
+          [
+            join(dir, "alektor.cmd"),
+            join(dir, "node_modules", "alektor", "bin", "alektor.js"),
+          ],
+        ]
+      : [[join(dir, "alektor")]])
+      try {
+        for (const f of [file, ...rest]) accessSync(f, constants.X_OK);
+        return rest.length ? [process.execPath, ...rest] : [file];
+      } catch {}
+}
+export function channels(
+  env: NodeJS.ProcessEnv,
+  platform: string = process.platform,
+): Channels {
   const get = (k: string) => env["VIGLA_" + k] || env["ALEKTOR_" + k];
   const result: Channels = {};
   const device_key = get("BARK_KEY"),
@@ -73,21 +97,14 @@ export function channels(env: NodeJS.ProcessEnv): Channels {
       });
   const hook = env.VIGLA_WEBHOOK;
   if (hook) result.webhook = (n) => post(hook, n);
-  for (const path of (env.PATH || "").split(delimiter).filter(Boolean)) {
-    const file = join(
-      path,
-      process.platform === "win32" ? "alektor.exe" : "alektor",
-    );
-    try {
-      accessSync(file, constants.X_OK);
-    } catch {
-      continue;
-    }
+  const command = alektor(env, platform);
+  if (command)
     result.local = ({ title, message, click }) =>
       new Promise((resolve, reject) =>
         execFile(
-          file,
+          command[0],
           [
+            ...command.slice(1),
             "notify",
             message,
             "--event",
@@ -101,7 +118,5 @@ export function channels(env: NodeJS.ProcessEnv): Channels {
           (err) => (err ? reject(err) : resolve()),
         ),
       );
-    break;
-  }
   return result;
 }

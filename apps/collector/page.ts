@@ -27,16 +27,28 @@ export function summary(s: Store, i: Issue, reason = "") {
       .prepare("SELECT mapped FROM events WHERE app=? AND id=?")
       .get(i.app, event.event_id)?.mapped;
   const unknown = t("Location unreadable", "Άγνωστη θέση");
+  // The end of a path says more than its beginning.
+  const short = (x: string, n = 40) =>
+    x.length > n ? "…" + x.slice(1 - n) : x;
+  // What a person needs first: which check, which request, which file or page.
   const place =
-    event?.platform === "browser"
-      ? mapped && file
-        ? file
-        : (event.context.path || "").slice(0, 20) + " · " + unknown
-      : file || unknown;
+    event?.type === "check"
+      ? event.error.name === "~"
+        ? event.context.path
+        : event.error.name
+      : event && ["http", "resource"].includes(event.type)
+        ? file || event.context.path
+        : event?.platform === "browser"
+          ? mapped && file
+            ? file
+            : short(event.context.path) + " · " + unknown
+          : file || unknown;
   let title = what;
   let detail = label + " · " + cause;
   let move = action;
   if (reason === "again") title = t("It broke again", "Χάλασε ξανά");
+  if (reason === "threshold")
+    title = what + " · " + i.total + t(" times", " φορές");
   if (reason === "test") title = t("Test alert", "Δοκιμή ειδοποίησης");
   if (reason.startsWith("summary"))
     title =
@@ -63,7 +75,7 @@ export function summary(s: Store, i: Issue, reason = "") {
       ? t("Check the service", "Έλεγξε την υπηρεσία")
       : t("Confirm normal operation", "Επιβεβαίωσε την ομαλή λειτουργία");
   }
-  const location = place.slice(0, 46);
+  const location = short(place, 70) || unknown;
   const count =
     facts.sessions +
     " " +

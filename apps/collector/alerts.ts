@@ -33,7 +33,11 @@ export class Alerts {
     db.exec("BEGIN IMMEDIATE");
     try {
       db.prepare("DELETE FROM notices WHERE at<=?").run(now - 3600000);
-      db.prepare("DELETE FROM attempts WHERE at<?").run(now - 30 * 86400000);
+      // Keep the last outcome of each channel however old it is. The watchdog
+      // reads it, and a month without incidents is not a broken channel.
+      db.prepare(
+        "DELETE FROM attempts WHERE at<? AND id NOT IN (SELECT max(id) FROM attempts GROUP BY channel)",
+      ).run(now - 30 * 86400000);
       const signals = db
         .prepare(
           "SELECT * FROM signals WHERE processed=0 ORDER BY id LIMIT 200",
@@ -109,12 +113,16 @@ export class Alerts {
               "INSERT INTO attempts(job,at,channel,ok) VALUES(?,?,?,?)",
             ).run(j.id, this.s.now(), j.channel, Number(ok));
           }
-          if (ok || j.attempt >= 5 || !i || i.state === "muted")
+          // About four and a half hours in all: 10 s, 20 s, 40 s ... 1 h.
+          if (ok || j.attempt >= 12 || !i || i.state === "muted")
             db.prepare("DELETE FROM jobs WHERE id=?").run(j.id);
           else
             db.prepare(
               "UPDATE jobs SET attempt=attempt+1,due=? WHERE id=?",
-            ).run(this.s.now() + 10000 * 2 ** j.attempt, j.id);
+            ).run(
+              this.s.now() + Math.min(3600000, 10000 * 2 ** j.attempt),
+              j.id,
+            );
         }),
       );
     } finally {

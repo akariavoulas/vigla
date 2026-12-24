@@ -49,41 +49,70 @@ export function options(o: Options): Options {
     throw Error();
   return { key, endpoint, env, release, route, persist };
 }
+// Data properties only, so that no getter of the host runs. A Proxy can still
+// throw from its traps. The failure itself must be reported all the same.
+function value(err: unknown, key: string): unknown {
+  try {
+    if (err && typeof err === "object")
+      return Object.getOwnPropertyDescriptor(err, key)?.value;
+  } catch {}
+}
 function field(err: unknown, key: string) {
-  if (!err || typeof err !== "object") return "";
-  const d = Object.getOwnPropertyDescriptor(err, key);
-  return typeof d?.value === "string" ? d.value.slice(0, 512) : "";
+  const v = value(err, key);
+  return typeof v === "string" ? v.slice(0, 512) : "";
+}
+function prototype(err: unknown) {
+  try {
+    if (err && typeof err === "object") return Object.getPrototypeOf(err);
+  } catch {}
+}
+// V8:      at async Order.pay (file:///srv/a.js:3:9)   at C:\\my app\\a.js:3:9
+// Others:  pay@https://host/a.js:3:9                   @https://host/a.js:3:9
+const place =
+  "((?:https?|file):\\/\\/.+?|\\/.+?|[A-Za-z]:[\\\\/].+?):(\\d{1,9}):(\\d{1,9})";
+const v8 = new RegExp(
+  "^\\s*at (?:async )?(?:(.{1,160}?) \\()?" + place + "\\)?$",
+);
+const others = new RegExp("^(?:([^@]{0,160})@)?" + place + "$");
+function frame(line: string): Frame | undefined {
+  const m = line.length < 1024 && (line.match(v8) || line.match(others));
+  if (m && !m[2].includes("<anonymous>"))
+    return {
+      fn: (m[1] || "").replace(/^async[ *]|\/?<$/g, ""),
+      file: m[2].replace(/^https?:\/\/[^/]+|^file:\/\/(?=\/)/, ""),
+      line: +m[3],
+      col: +m[4],
+      in_app: !m[2].includes("node_modules"),
+    };
 }
 export function describe(err: unknown) {
-  const name =
-    field(err, "name") ||
-    field(
-      err && typeof err === "object" && Object.getPrototypeOf(err),
-      "name",
-    ) ||
-    "Error";
-  const message =
+  let name = field(err, "name") || field(prototype(err), "name") || "Error";
+  let message =
     typeof err === "string"
       ? err.slice(0, 512)
-      : field(err, "message") + " " + field(err, "code");
+      : [
+          field(err, "message"),
+          field(err, "code"),
+          // Node says only "fetch failed". The reason is one level down.
+          field(value(err, "cause"), "code"),
+        ].join(" ");
   const frames: Frame[] = [];
-  if (err instanceof Error) {
-    const stack = err.stack;
-    if (typeof stack === "string")
-      for (const line of stack.slice(0, 4096).split("\n").slice(0, 20)) {
-        const m = line.match(
-          /^\s*(?:at )?(?:([^ (@]{1,120})(?:@| \()|@)?((?:https?:\/\/|file:\/\/|\/|[A-Za-z]:\\)[^\s]*?):(\d{1,9}):(\d{1,9})\)?$/,
-        );
-        if (m)
-          frames.push({
-            fn: m[1] || "",
-            file: m[2].replace(/^https?:\/\/[^/]+/, ""),
-            line: +m[3],
-            col: +m[4],
-            in_app: !m[2].includes("node_modules"),
-          });
-      }
-  }
+  try {
+    // A DOMException (storage full, permission refused, timeout) keeps its name
+    // and message behind getters of the platform itself, not of the host.
+    if (typeof DOMException !== "undefined" && err instanceof DOMException) {
+      name = err.name;
+      message = err.message.slice(0, 512);
+    }
+    if (err instanceof Error) {
+      const stack = err.stack;
+      if (typeof stack === "string")
+        for (const line of stack.slice(0, 8192).split("\n").slice(0, 20)) {
+          const f = frame(line);
+          if (f) frames.push(f);
+        }
+    }
+  } catch {}
   return { name, message, frames };
 }
 export function session(
@@ -92,8 +121,9 @@ export function session(
   context: () => Partial<EventV1["context"]>,
   send: Delivery,
   timer: Clock,
+  uuid: () => string = () => crypto.randomUUID(),
 ) {
-  const id = crypto.randomUUID(),
+  const id = uuid(),
     start = Date.now(),
     crumbs: Crumb[] = [],
     seen = new Map<string, number>(),
@@ -147,13 +177,14 @@ export function session(
       Math.max(30, Math.ceil(next - Date.now())),
     );
   }
-  function flush(
-    beacon?: (url: string, data: string) => boolean,
-    urgent?: Delivery,
-  ) {
+  // "last" is the final chance before the page or the process is gone. It does
+  // not wait for a request in progress or for the backoff, because there is no
+  // later. The newest events go first, up to "cap" bytes. The collector drops
+  // an event that also arrived by the ordinary way, by its id.
+  function flush(last?: Delivery, cap = 60000) {
     const now = Date.now();
-    if (disabled || !queue.length || !max || (!urgent && busy)) return;
-    if (now < next) {
+    if (disabled || !queue.length || !max || (!last && busy)) return;
+    if (!last && now < next) {
       schedule();
       return;
     }
@@ -165,16 +196,18 @@ export function session(
     }
     const batch: EventV1[] = [];
     let size = 0;
-    const heartbeat = queue[0].type === "heartbeat";
-    for (const e of queue) {
+    const heartbeat = !last && queue[0].type === "heartbeat";
+    for (const e of last ? [...queue].reverse() : queue) {
+      if (last && e.type === "heartbeat") continue;
       if (
         batch.length >= Math.min(20, max - sent.length) ||
         (e.type === "heartbeat") !== heartbeat ||
-        (size += bytes(e)) > 60000
+        ((size += bytes(e)) > cap && (!last || batch.length))
       )
         break;
       batch.push(e);
     }
+    if (!batch.length) return;
     const url = o.endpoint + "/api/v1/" + (heartbeat ? "heartbeat" : "ingest");
     const body = JSON.stringify({ key: o.key, events: batch });
     for (const _ of batch) sent.push(now);
@@ -182,10 +215,6 @@ export function session(
       queue = queue.filter((x) => !batch.includes(x));
       snapshot();
     };
-    if (beacon) {
-      if (beacon(url, body)) remove();
-      return;
-    }
     busy = true;
     const finish = (config?: Config) =>
       guard(() => {
@@ -212,7 +241,7 @@ export function session(
         schedule();
       });
     try {
-      (urgent || send)(url, body).then(finish, () => finish());
+      (last || send)(url, body).then(finish, () => finish());
     } catch {
       finish();
     }
@@ -229,7 +258,7 @@ export function session(
     const e = fit(
       clean({
         v: 1,
-        event_id: crypto.randomUUID(),
+        event_id: uuid(),
         ts,
         type,
         platform,
@@ -254,7 +283,11 @@ export function session(
         ...(interval ? { interval } : {}),
       }),
     );
-    if (type !== "heartbeat") {
+    if (type === "heartbeat") {
+      // One waiting heartbeat says as much as thirty. During a long outage they
+      // would otherwise push every recorded failure out of the queue.
+      queue = queue.filter((x) => x.type !== "heartbeat");
+    } else {
       const fp = fingerprint(e),
         count = seen.get(fp) || 0;
       if (count >= 3 || (!count && seen.size >= 512)) {
@@ -299,8 +332,8 @@ export function session(
       try {
         const x = fn();
         if (x === false) fail();
-        else if (x instanceof Promise)
-          x.then((v) => {
+        else if (typeof (x as PromiseLike<unknown>)?.then === "function")
+          (x as PromiseLike<unknown>).then((v) => {
             if (v === false) fail();
           }, fail);
       } catch {
