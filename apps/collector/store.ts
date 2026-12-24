@@ -7,6 +7,7 @@ import {
   randomBytes,
   timingSafeEqual,
   createHmac,
+  createHash,
 } from "node:crypto";
 import {
   fit,
@@ -38,6 +39,27 @@ function defaultZone() {
     return "UTC";
   }
 }
+const day = 86400000;
+const switchHash = (path: string) =>
+  createHash("sha256").update(path).digest("hex");
+function switchMaxAge(now: number) {
+  const value = process.env.VIGLA_SWITCH_MAX_DAYS || "1095";
+  const days = Number(value);
+  if (/^[1-9]\d*$/.test(value) && days * day <= 8640000000000000 - now)
+    return days * day;
+  console.warn(
+    "Invalid VIGLA_SWITCH_MAX_DAYS, using 1095 / Άκυρο όριο, χρήση 1095 ημερών",
+  );
+  return 1095 * day;
+}
+export type SwitchAccess = {
+  hash: string;
+  generation: number;
+  created: number;
+  days: number;
+  until: number;
+  cap: number;
+};
 export type App = {
   id: string;
   key: string;
@@ -51,12 +73,15 @@ export class Store {
   db: DatabaseSync;
   secret: string;
   private started: number;
+  private readonly switchMaxAge: number;
+  private readonly legacySwitch: { upgraded: number; maxAge: number };
   readonly ownerZone = defaultZone();
   constructor(
     readonly dir = process.env.VIGLA_DATA || ".data",
     readonly now = Date.now,
   ) {
     this.started = now();
+    this.switchMaxAge = switchMaxAge(this.started);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);
     const path = join(dir, "signing");
@@ -73,7 +98,9 @@ export class Store {
     this.db.exec(`PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;
  CREATE TABLE IF NOT EXISTS apps(id TEXT PRIMARY KEY,key TEXT UNIQUE,origins TEXT,lang TEXT,enabled INTEGER);
  CREATE TABLE IF NOT EXISTS switch_access(id INTEGER PRIMARY KEY CHECK(id=1),generation INTEGER NOT NULL);
- INSERT OR IGNORE INTO switch_access VALUES(1,1);
+ INSERT OR IGNORE INTO switch_access(id,generation) VALUES(1,1);
+ CREATE TABLE IF NOT EXISTS switch_links(hash TEXT PRIMARY KEY, created INTEGER NOT NULL,
+   last_used INTEGER, days INTEGER NOT NULL CHECK(days BETWEEN 1 AND 365), max_until INTEGER NOT NULL) WITHOUT ROWID;
  CREATE TABLE IF NOT EXISTS maps(app TEXT,release TEXT,file TEXT,data TEXT,PRIMARY KEY(app,release,file));
  CREATE TABLE IF NOT EXISTS events(app TEXT,id TEXT,at INTEGER,body TEXT,issue TEXT,mapped INTEGER,PRIMARY KEY(app,id));
  CREATE TABLE IF NOT EXISTS beats(app TEXT PRIMARY KEY,at INTEGER,interval INTEGER,quiet INTEGER DEFAULT 0);
@@ -92,8 +119,7 @@ export class Store {
     // until its owner turns it on, and the recorder has to ask for it as well.
     // Serialize first open with concurrent CLI commands. Fill existing rows
     // only on upgrade, so future defaults never overwrite an app setting.
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    this.legacySwitch = this.write(() => {
       const columns = this.db.prepare("PRAGMA table_info(apps)").all();
       if (!columns.some((col) => col.name === "messages"))
         this.db.exec("ALTER TABLE apps ADD COLUMN messages INTEGER DEFAULT 0");
@@ -103,7 +129,45 @@ export class Store {
         );
         this.db.prepare("UPDATE apps SET tz=?").run(this.ownerZone);
       }
+      if (
+        !this.db
+          .prepare("PRAGMA table_info(switch_access)")
+          .all()
+          .some((col) => col.name === "upgraded")
+      ) {
+        this.db.exec(`ALTER TABLE switch_access ADD COLUMN upgraded INTEGER;
+          ALTER TABLE switch_access ADD COLUMN legacy_max_age INTEGER`);
+        this.db
+          .prepare("UPDATE switch_access SET upgraded=?, legacy_max_age=?")
+          .run(this.started, this.switchMaxAge);
+      }
+      // A stricter limit also applies to dormant links. Keep it even if the
+      // operator later raises the limit for newly issued links.
+      this.db
+        .prepare(
+          "UPDATE switch_access SET legacy_max_age=? WHERE legacy_max_age>?",
+        )
+        .run(this.switchMaxAge, this.switchMaxAge);
+      this.db
+        .prepare(
+          "UPDATE switch_links SET max_until=created+? WHERE max_until>created+?",
+        )
+        .run(this.switchMaxAge, this.switchMaxAge);
+      const legacy = this.db
+        .prepare("SELECT upgraded,legacy_max_age FROM switch_access WHERE id=1")
+        .get()!;
+      return {
+        upgraded: Number(legacy.upgraded),
+        maxAge: Number(legacy.legacy_max_age),
+      };
+    });
+  }
+  private write<T>(work: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = work();
       this.db.exec("COMMIT");
+      return result;
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
@@ -160,55 +224,122 @@ export class Store {
         .generation,
     );
   }
-  private switchSignature(generation: number, until: number) {
-    // Separate domain from sign(id, until), including arbitrary CLI issue IDs.
+  private switchSignature(generation: number, expires: number, fields: string) {
+    // v1 signed only the initial deadline. v2 also binds the interval and a
+    // random ID so even links issued in the same millisecond renew separately.
     return createHmac("sha256", this.secret)
-      .update(`vigla:switch:v1:${generation}:${until}`)
+      .update(
+        `vigla:switch:${fields ? "v2" : "v1"}:${generation}:${expires}${fields}`,
+      )
       .digest("base64url");
   }
   switchLink(days = 1) {
     if (!Number.isInteger(days) || days < 1 || days > 365)
       throw Error("Expected a switch lifetime of 1 to 365 days");
-    const until = this.now() + days * 86400000;
-    return (
-      "/s?expires=" +
-      until +
-      "&sig=" +
-      this.switchSignature(this.switchGeneration(), until)
-    );
+    return this.write(() => {
+      const created = this.now();
+      const expires = created + days * day;
+      const fields = `&days=${days}&id=${randomBytes(16).toString("base64url")}`;
+      const sig = this.switchSignature(
+        this.switchGeneration(),
+        expires,
+        fields,
+      );
+      const path = `/s?expires=${expires}${fields}&sig=${sig}`;
+      this.db
+        .prepare(
+          "INSERT INTO switch_links(hash,created,days,max_until) VALUES(?,?,?,?)",
+        )
+        .run(switchHash(path), created, days, created + this.switchMaxAge);
+      return path;
+    });
   }
-  authorizeSwitch(url: URL) {
-    const match = /^\?expires=([1-9]\d{0,15})&sig=([A-Za-z0-9_-]{43})$/.exec(
-      url.search,
-    );
+  // Verification alone (including alert retries) must never count as a visit.
+  authorizeSwitch(url: URL): SwitchAccess | undefined {
+    if (url.pathname !== "/s") return;
+    const match =
+      /^\?expires=([1-9]\d{0,15})(&days=([1-9]\d{0,2})&id=[A-Za-z0-9_-]{22})?&sig=([A-Za-z0-9_-]{43})$/.exec(
+        url.search,
+      );
     if (!match) return;
-    const until = Number(match[1]);
-    if (!Number.isSafeInteger(until) || until <= this.now()) return;
+    const [, first, fields = "", lifetime, sig] = match;
+    const expires = Number(first);
     const generation = this.switchGeneration();
-    if (same(this.switchSignature(generation, until), match[2]))
-      return { generation, until };
+    if (
+      !Number.isSafeInteger(expires) ||
+      !same(this.switchSignature(generation, expires, fields), sig)
+    )
+      return;
+
+    const hash = switchHash("/s" + url.search);
+    const row = this.db
+      .prepare(
+        "SELECT created,last_used,days,max_until FROM switch_links WHERE hash=?",
+      )
+      .get(hash);
+    const now = this.now();
+    // Only v1 can be adopted without a row, and only before its signed deadline.
+    // The upgrade timestamp is stable across restarts. Rounding up the time
+    // remaining then cannot grant more days than the old whole-day interval.
+    if (!row && (fields || expires <= now)) return;
+    const days = fields
+      ? Number(lifetime)
+      : Math.ceil((expires - this.legacySwitch.upgraded) / day);
+    if (days < 1 || days > 365) return;
+    const created = expires - days * day;
+    if (
+      created > now ||
+      (row && (row.days !== days || row.created !== created))
+    )
+      return;
+    // v1 did not encode its issue date. Bound its age by the earliest possible
+    // issue time so migration cannot reset the safety cap on an old capability.
+    const policyCap = fields
+      ? created + this.switchMaxAge
+      : expires - 365 * day + this.legacySwitch.maxAge;
+    // Raising the configured maximum must not resurrect an expired link.
+    const cap = row ? Math.min(Number(row.max_until), policyCap) : policyCap;
+    const until = Math.min(
+      cap,
+      row?.last_used == null ? expires : Number(row.last_used) + days * day,
+    );
+    if (now >= until) return;
+    return { generation, hash, created, days, until, cap };
+  }
+  renewSwitch(access: SwitchAccess, change?: () => boolean) {
+    return this.write(() => {
+      // Recheck after the request body and the SQLite write lock. Revocation
+      // cannot interleave with either an app change or its last-use update.
+      const now = this.now();
+      if (now >= access.until || access.generation !== this.switchGeneration())
+        return;
+      if (change && !change()) return;
+      this.db
+        .prepare(
+          `INSERT INTO switch_links(hash,created,last_used,days,max_until) VALUES(?,?,?,?,?)
+        ON CONFLICT(hash) DO UPDATE SET last_used=excluded.last_used,
+          max_until=min(max_until,excluded.max_until)`,
+        )
+        .run(access.hash, access.created, now, access.days, access.cap);
+      return {
+        ...access,
+        until: Math.min(access.cap, now + access.days * day),
+      };
+    });
   }
   revokeSwitch() {
-    this.db.exec("UPDATE switch_access SET generation=generation+1 WHERE id=1");
+    this.write(() => {
+      this.db.exec(
+        "UPDATE switch_access SET generation=generation+1 WHERE id=1; DELETE FROM switch_links",
+      );
+    });
   }
-  setEnabled(
-    id: string,
-    enabled: boolean,
-    access?: { generation: number; until: number },
-  ) {
-    // A revoke in a separate CLI process can race a slow form submission.
-    // Bind the generation to the write itself. Local CLI changes need no link.
-    if (access && access.until <= this.now()) return false;
-    return !!this.db
-      .prepare(
-        "UPDATE apps SET enabled=? WHERE id=? AND (? IS NULL OR ?=(SELECT generation FROM switch_access WHERE id=1))",
-      )
-      .run(
-        Number(enabled),
-        id,
-        access?.generation ?? null,
-        access?.generation ?? null,
-      ).changes;
+  setEnabled(id: string, enabled: boolean, access?: SwitchAccess) {
+    const change = () =>
+      !!this.db
+        .prepare("UPDATE apps SET enabled=? WHERE id=?")
+        .run(Number(enabled), id).changes;
+    return access ? !!this.renewSwitch(access, change) : change();
   }
   ingest(app: App, events: EventV1[]) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -331,6 +462,13 @@ export class Store {
       this.db
         .prepare("DELETE FROM issues WHERE last<?")
         .run(this.now() - 86400000 * lifetime);
+    const now = this.now();
+    this.db
+      .prepare(
+        `DELETE FROM switch_links
+      WHERE max_until <= ? OR coalesce(last_used,created) + days * ? <= ?`,
+      )
+      .run(now, day, now);
     this.db.exec("PRAGMA wal_checkpoint(PASSIVE)");
   }
   // Ingest keys are public. Without a ceiling one key can write about 38 GB in

@@ -124,9 +124,11 @@ export function collector(
       if (!access) return send(404);
       if (!switches.accept(visitor, 1, Math.min(perClient, 60), store.now()))
         return send(429);
-      const nonce = privatePage(res);
-      if (req.method === "GET")
-        return res.end(switchPage(store, nonce, access.until));
+      if (req.method === "GET") {
+        const renewed = store.renewSwitch(access);
+        if (!renewed) return send(404);
+        return res.end(switchPage(store, privatePage(res), renewed));
+      }
       if (req.method !== "POST") return send(405);
       if (
         req.headers["content-type"]?.split(";")[0] !==
@@ -140,6 +142,7 @@ export function collector(
       if (form.size !== 2 || !id || (state !== "on" && state !== "off"))
         return send(400);
       if (!store.setEnabled(id, state === "on", access)) return send(404);
+      privatePage(res);
       res.writeHead(303, { Location: "/s" + url.search });
       return res.end();
     }

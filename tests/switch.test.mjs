@@ -2,8 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { readFileSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { cli, Store } from "@vigla/collector";
 import { event, listen, setup } from "./helpers.mjs";
 
@@ -22,23 +24,35 @@ const post = (url, body = "app=demo&state=off") =>
 
 const day = 86400000;
 
-test("CLI --days 180 signs a fixed expiry, displayed in the owner zone through day 100 and enforced on GET and POST", async (t) => {
+const start = Date.parse("2026-01-08T22:04:05Z");
+
+// Independently reproduce a link from the previous release, which signed
+// generation and deadline only. The test store generates its own signing key.
+function legacy(s, expires) {
+  const { generation } = s.db
+    .prepare("SELECT generation FROM switch_access")
+    .get();
+  const sig = createHmac("sha256", s.secret)
+    .update(`vigla:switch:v1:${generation}:${expires}`)
+    .digest("base64url");
+  return `/s?expires=${expires}&sig=${sig}`;
+}
+
+test("a saved 180-day link renews on day 170, still works on day 340 and expires after inactivity", async (t) => {
   const previous = process.env;
   process.env = { ...previous, VIGLA_TZ: "Europe/Athens", VIGLA_LANG: "en" };
   t.after(() => {
     process.env = previous;
   });
-  const until = Date.parse("2026-12-24T22:04:05Z");
-  const start = until - 180 * day;
   let now = start;
-  const { s, url, key } = await setup(t, { now: () => now });
+  const { s, url, key, dir } = await setup(t, { now: () => now });
   cli(s, ["app", "tz", "demo", "America/New_York"]);
   const log = t.mock.method(console, "log", () => {});
   cli(s, ["switch", "link", "--days", "180"]);
   const issued = new URL(log.mock.calls[0].arguments[0]);
-  assert.equal(issued.searchParams.get("expires"), String(until));
+  assert.equal(issued.searchParams.get("expires"), String(start + 180 * day));
   const link = url + issued.pathname + issued.search;
-  now = start + 100 * day;
+  now = start + 170 * day;
   const page = await fetch(link);
   assert.equal(page.status, 200);
   const html = await page.text();
@@ -46,21 +60,246 @@ test("CLI --days 180 signs a fixed expiry, displayed in the owner zone through d
     html,
     /<time datetime="2026-12-24T22:04:05.000Z">Dec 25, 2026, 00:04:05 .*Europe\/Athens<\/time>/,
   );
+  assert.match(html, /180 days/);
+  assert.match(html, /renews each time you open it/);
   assert.match(html, /vigla switch revoke.*immediately/);
   assert.match(html, /Home Screen/);
   assert.equal(s.app(key).enabled, 1);
+  now = start + 340 * day;
+  const reopened = new Store(dir, () => now);
+  try {
+    assert.equal(reopened.authorizeSwitch(issued).until, start + 350 * day);
+  } finally {
+    reopened.db.close();
+  }
   assert.equal((await post(link)).status, 303);
   assert.equal(s.app(key).enabled, 0);
-  now = until - 1;
+  now = start + 520 * day - 1;
   const access = s.authorizeSwitch(issued);
   assert.ok(access);
-  now = until;
+  now++;
   assert.equal(s.setEnabled("demo", true, access), false);
-  assert.equal((await fetch(link)).status, 404);
-  now = start + 181 * day;
   assert.equal((await fetch(link)).status, 404);
   assert.equal((await post(link, "app=demo&state=on")).status, 404);
   assert.equal(s.app(key).enabled, 0);
+});
+
+test("unused links expire independently, and only the digest and timing metadata reach SQLite", async (t) => {
+  let now = start;
+  const { s, url, dir } = await setup(t, { now: () => now });
+  const first = s.switchLink(180);
+  const unused = s.switchLink(180);
+  assert.notEqual(first, unused);
+  const digest = (path) => createHash("sha256").update(path).digest("hex");
+  const rows = () => s.db.prepare("SELECT * FROM switch_links").all();
+  assert.equal(rows().length, 2);
+  now += 170 * day;
+  assert.equal((await fetch(url + first)).status, 200);
+  const values = rows();
+  for (const path of [first, unused]) {
+    const record = values.find((row) => row.hash === digest(path));
+    assert.deepEqual(
+      { ...record },
+      {
+        hash: digest(path),
+        created: start,
+        last_used: path === first ? now : null,
+        days: 180,
+        max_until: start + 1095 * day,
+      },
+    );
+    const sig = new URL(path, url).searchParams.get("sig");
+    for (const file of readdirSync(dir).filter((name) =>
+      name.startsWith("events.sqlite"),
+    )) {
+      const db = readFileSync(dir + "/" + file);
+      for (const secret of [path, sig, s.secret])
+        assert.equal(db.includes(secret), false);
+    }
+  }
+  now = start + 181 * day;
+  assert.equal((await fetch(url + unused)).status, 404);
+  assert.equal((await post(url + unused)).status, 404);
+  s.retain();
+  assert.deepEqual(
+    rows().map((r) => r.hash),
+    [digest(first)],
+  );
+  assert.equal((await fetch(url + unused)).status, 404);
+  assert.equal((await fetch(url + first)).status, 200);
+});
+
+for (const max of [1095, 245, 50])
+  test("the absolute cap stops renewal at day " + max, async (t) => {
+    const previous = process.env;
+    process.env = { ...previous, VIGLA_LANG: "en" };
+    if (max === 1095) delete process.env.VIGLA_SWITCH_MAX_DAYS;
+    else process.env.VIGLA_SWITCH_MAX_DAYS = String(max);
+    t.after(() => {
+      process.env = previous;
+    });
+    let now = start;
+    const { s, url, key, dir } = await setup(t, { now: () => now });
+    const link = url + s.switchLink(180);
+    const cap = start + max * day;
+    for (let n = 0; n < max; n += 100) {
+      now = start + n * day;
+      const response = await fetch(link);
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      const until = Math.min(cap, now + 180 * day);
+      assert.ok(
+        html.includes(
+          '<time datetime="' + new Date(until).toISOString() + '">',
+        ),
+      );
+      if (until === cap) assert.match(html, /cannot extend/i);
+    }
+    const form = s.authorizeSwitch(new URL(link));
+    now = cap;
+    assert.equal(s.setEnabled("demo", false, form), false);
+    assert.equal((await fetch(link)).status, 404);
+    process.env.VIGLA_SWITCH_MAX_DAYS = "2000";
+    const restart = new Store(dir, () => now);
+    try {
+      assert.equal(restart.authorizeSwitch(new URL(link)), undefined);
+    } finally {
+      restart.db.close();
+    }
+    s.retain();
+    now += day;
+    assert.equal((await post(link)).status, 404);
+    assert.equal(s.app(key).enabled, 1);
+  });
+
+test("legacy URLs keep the signed first deadline and slide without changing the saved URL", async (t) => {
+  let now = start;
+  const { s, url, dir } = await setup(t, { now: () => now });
+  const old = legacy(s, start + 180 * day);
+  const unused = legacy(s, start + 179 * day);
+  now += 170 * day;
+  assert.equal((await fetch(url + old + "x")).status, 404);
+  assert.equal((await post(url + old, "app=missing&state=off")).status, 404);
+  assert.equal(s.db.prepare("SELECT count(*) n FROM switch_links").get().n, 0);
+  const reopened = new Store(dir, () => now);
+  try {
+    assert.equal(
+      reopened.authorizeSwitch(new URL(old, url)).until,
+      start + 180 * day,
+    );
+  } finally {
+    reopened.db.close();
+  }
+  assert.equal((await fetch(url + old)).status, 200);
+  now = start + 179 * day;
+  assert.equal((await fetch(url + unused)).status, 404);
+  now = start + 340 * day;
+  assert.equal((await fetch(url + old)).status, 200);
+  s.revokeSwitch();
+  assert.equal((await fetch(url + old)).status, 404);
+  assert.equal(s.db.prepare("SELECT count(*) n FROM switch_links").get().n, 0);
+});
+
+test("upgrading a v1 database preserves generation and fixes the interval at upgrade", (t) => {
+  const dir = mkdtempSync("test-results-db-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const db = new DatabaseSync(dir + "/events.sqlite");
+  db.exec(`CREATE TABLE switch_access(id INTEGER PRIMARY KEY CHECK(id=1),generation INTEGER NOT NULL);
+    INSERT INTO switch_access VALUES(1,7)`);
+  db.close();
+  let now = start + 10 * day + 500;
+  const s = new Store(dir, () => now);
+  const old = new URL(legacy(s, start + 180 * day), "https://example.test");
+  assert.equal(
+    s.db.prepare("SELECT generation FROM switch_access").get().generation,
+    7,
+  );
+  const short = new URL(legacy(s, now + 1000), old);
+  assert.equal(s.authorizeSwitch(short).days, 1);
+  s.db.close();
+  now = start + 170 * day;
+  const after = new Store(dir, () => now);
+  try {
+    const access = after.authorizeSwitch(old);
+    assert.equal(access.until, start + 180 * day);
+    assert.equal(access.days, 170);
+    assert.equal(after.renewSwitch(access).until, now + 170 * day);
+    assert.equal(access.cap, start + (180 - 365 + 1095) * day);
+    assert.equal(after.authorizeSwitch(short), undefined);
+  } finally {
+    after.db.close();
+  }
+});
+
+test("a stricter cap survives a restart and cannot revive dormant links when raised", async (t) => {
+  const previous = process.env;
+  process.env = { ...previous, VIGLA_SWITCH_MAX_DAYS: "1095" };
+  t.after(() => {
+    process.env = previous;
+  });
+  let now = start;
+  const { s, dir, url } = await setup(t, { now: () => now });
+  const fresh = new URL(s.switchLink(180), url);
+  const old = new URL(legacy(s, start + 365 * day), url);
+  process.env.VIGLA_SWITCH_MAX_DAYS = "50";
+  const limited = new Store(dir, () => now);
+  try {
+    for (const link of [fresh, old])
+      assert.equal(limited.authorizeSwitch(link).until, start + 50 * day);
+  } finally {
+    limited.db.close();
+  }
+  now += 51 * day;
+  process.env.VIGLA_SWITCH_MAX_DAYS = "1095";
+  const again = new Store(dir, () => now);
+  try {
+    again.retain();
+    for (const link of [fresh, old])
+      assert.equal(again.authorizeSwitch(link), undefined);
+    assert.equal(
+      again.authorizeSwitch(new URL(again.switchLink(180), url)).cap,
+      now + 1095 * day,
+    );
+  } finally {
+    again.db.close();
+  }
+});
+
+test("CLI revoke kills a renewed link after its signed deadline and clears all rows", async (t) => {
+  let now = start;
+  const ctx = await setup(t, { now: () => now });
+  const { s, url, key } = ctx;
+  const link = url + s.switchLink(180);
+  now += 170 * day;
+  assert.equal((await fetch(link)).status, 200);
+  now += 170 * day;
+  const form = s.authorizeSwitch(new URL(link));
+  assert.ok(form);
+  await command(ctx, "revoke");
+  assert.equal(s.setEnabled("demo", false, form), false);
+  assert.equal((await fetch(link)).status, 404);
+  assert.equal((await post(link)).status, 404);
+  assert.equal(s.app(key).enabled, 1);
+  assert.equal(s.db.prepare("SELECT count(*) n FROM switch_links").get().n, 0);
+});
+
+test("failed, rate-limited and verification-only requests never extend a link", async (t) => {
+  let now = start;
+  const { s, url } = await setup(t, { now: () => now, client: 3 });
+  const link = url + s.switchLink(180);
+  now += 170 * day;
+  assert.equal((await fetch(link.replace("days=180", "days=365"))).status, 404);
+  assert.equal((await post(link, "app=missing&state=off")).status, 404);
+  assert.equal((await post(link, "app=demo")).status, 400);
+  assert.equal((await fetch(link, { method: "HEAD" })).status, 405);
+  assert.equal((await fetch(link)).status, 429);
+  assert.ok(s.authorizeSwitch(new URL(link)));
+  assert.equal(
+    s.db.prepare("SELECT last_used FROM switch_links").get().last_used,
+    null,
+  );
+  now += 11 * day;
+  assert.equal((await fetch(link)).status, 404);
 });
 
 test("switch days default to one and accept only a single whole number from 1 through 365", async (t) => {
@@ -235,6 +474,7 @@ test("CLI revokes all switch links across processes, including forms in flight, 
   const access = s.authorizeSwitch(new URL(printed));
   assert.ok(access);
   await command(ctx, "revoke");
+  assert.equal(s.db.prepare("SELECT count(*) n FROM switch_links").get().n, 0);
   assert.equal(s.setEnabled("demo", false, access), false);
   for (const link of [old, printed]) {
     assert.equal((await fetch(link)).status, 404);
@@ -303,6 +543,8 @@ test("switch send delivers to configured fake phones, retries only a failed chan
     const message = call.body ?? call.message;
     assert.ok(message.includes(date));
     assert.match(message, /ισχύει έως.*Europe\/Athens/);
+    assert.match(message, /180 ημέρες/);
+    assert.match(message, /ανανεώνεται κάθε φορά/);
     assert.match(message, /vigla switch revoke.*αμέσως/);
     assert.match(call.title, /Καταγραφή/);
     assert.equal(call.url || call.click, link);
@@ -331,4 +573,11 @@ test("switch send delivers to configured fake phones, retries only a failed chan
   }).format(expiry);
   assert.ok(last.message.includes("Link valid until " + utc));
   assert.match(last.message, /UTC.*vigla switch revoke.*immediately/);
+  assert.match(last.message, /renews each time you open it.*1 day/);
+  assert.equal(
+    ctx.s.db
+      .prepare("SELECT count(*) n FROM switch_links WHERE last_used IS NULL")
+      .get().n,
+    1,
+  );
 });
