@@ -26,16 +26,25 @@ export class Alerts {
     const el =
       this.s.db.prepare("SELECT lang FROM apps WHERE id=?").get(i.app)?.lang ===
       "el";
-    const text = reason.startsWith("summary")
-      ? (el ? "Άλλα προβλήματα σε αναμονή " : "More problems waiting ") +
-        reason.slice(7)
-      : reason === "again"
+    const text =
+      reason === "quiet"
         ? el
-          ? "Χάλασε ξανά"
-          : "It broke again"
-        : el
-          ? "Παρουσιάστηκε πρόβλημα"
-          : "Something failed";
+          ? "Η εφαρμογή σίγησε"
+          : "The app went quiet"
+        : reason === "back"
+          ? el
+            ? "Η εφαρμογή επέστρεψε"
+            : "The app is back"
+          : reason.startsWith("summary")
+            ? (el ? "Άλλα προβλήματα σε αναμονή " : "More problems waiting ") +
+              reason.slice(7)
+            : reason === "again"
+              ? el
+                ? "Χάλασε ξανά"
+                : "It broke again"
+              : el
+                ? "Παρουσιάστηκε πρόβλημα"
+                : "Something failed";
     const event = this.s.latest(i.id);
     const message = event?.error.message || "";
     const cause = /null|undefined/i.test(message)
@@ -120,6 +129,7 @@ export class Alerts {
     if (this.busy) return;
     this.busy = true;
     try {
+      this.s.quiet();
       this.dispatch();
       const db = this.s.db;
       const jobs = db

@@ -45,6 +45,7 @@ export class Store {
     this.db.exec(`PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;
  CREATE TABLE IF NOT EXISTS apps(id TEXT PRIMARY KEY,key TEXT UNIQUE,origins TEXT,lang TEXT,enabled INTEGER);
  CREATE TABLE IF NOT EXISTS events(app TEXT,id TEXT,at INTEGER,body TEXT,issue TEXT,PRIMARY KEY(app,id));
+ CREATE TABLE IF NOT EXISTS beats(app TEXT PRIMARY KEY,at INTEGER,interval INTEGER,quiet INTEGER DEFAULT 0);
  CREATE TABLE IF NOT EXISTS issues(id TEXT PRIMARY KEY,app TEXT,fp TEXT,first INTEGER,last INTEGER,total INTEGER,state TEXT,release TEXT, UNIQUE(app,fp));
  CREATE INDEX IF NOT EXISTS event_issue ON events(issue,at);
  CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY,issue TEXT REFERENCES issues(id) ON DELETE CASCADE,reason TEXT,at INTEGER,processed INTEGER DEFAULT 0);
@@ -93,10 +94,13 @@ export class Store {
         if (
           !this.db
             .prepare("INSERT OR IGNORE INTO events VALUES(?,?,?,?,NULL)")
-            .run(app.id, e.event_id, at, JSON.stringify(e)).changes ||
-          e.type === "heartbeat"
+            .run(app.id, e.event_id, at, JSON.stringify(e)).changes
         )
           continue;
+        if (e.type === "heartbeat") {
+          this.beat(app.id, e.interval!);
+          continue;
+        }
         const fp = fingerprint(e, app.id);
         const old = this.db
           .prepare("SELECT * FROM issues WHERE app=? AND fp=?")
@@ -135,6 +139,38 @@ export class Store {
     } catch (err) {
       this.db.exec("ROLLBACK");
       throw err;
+    }
+  }
+  private transition(app: string, reason: string) {
+    const now = this.now();
+    this.db
+      .prepare(
+        "INSERT INTO issues VALUES(?,?, 'pulse',?,?,1,'open','-') ON CONFLICT(app,fp) DO UPDATE SET last=excluded.last,total=total+1,state=CASE WHEN state='muted' THEN state ELSE 'open' END",
+      )
+      .run(randomUUID(), app, now, now);
+    this.db
+      .prepare(
+        "INSERT INTO signals(issue,reason,at) SELECT id,?,? FROM issues WHERE app=? AND fp='pulse' AND state!='muted'",
+      )
+      .run(reason, now, app);
+  }
+  beat(app: string, interval: number) {
+    const wasQuiet = this.db
+      .prepare("SELECT quiet FROM beats WHERE app=?")
+      .get(app)?.quiet;
+    this.db
+      .prepare("INSERT OR REPLACE INTO beats VALUES(?,?,?,0)")
+      .run(app, this.now(), interval);
+    if (wasQuiet) this.transition(app, "back");
+  }
+  quiet(grace = 60000) {
+    for (const row of this.db
+      .prepare(
+        "SELECT app FROM beats JOIN apps ON beats.app=apps.id WHERE enabled=1 AND quiet=0 AND at+2*interval+?<=?",
+      )
+      .all(grace, this.now())) {
+      this.transition(String(row.app), "quiet");
+      this.db.prepare("UPDATE beats SET quiet=1 WHERE app=?").run(row.app);
     }
   }
   change(id: string, state: "muted" | "resolved") {
