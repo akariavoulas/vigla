@@ -16,6 +16,7 @@ export interface Options {
   env: string;
   route?: string;
   persist?: boolean;
+  messages?: boolean;
 }
 export type Config = {
   enabled: boolean;
@@ -25,7 +26,15 @@ export type Config = {
 export type Delivery = (url: string, body: string) => Promise<Config>;
 type Clock = (f: () => void, delay: number) => void;
 export function options(o: Options): Options {
-  const { key, endpoint, env, release, route = "", persist = false } = o;
+  const {
+    key,
+    endpoint,
+    env,
+    release,
+    route = "",
+    persist = false,
+    messages = false,
+  } = o;
   if (
     typeof key !== "string" ||
     !/^[-\w]{43}$/.test(key) ||
@@ -36,7 +45,8 @@ export function options(o: Options): Options {
     ) ||
     !env ||
     !release ||
-    typeof persist !== "boolean"
+    typeof persist !== "boolean" ||
+    typeof messages !== "boolean"
   )
     throw Error();
   const u = new URL(endpoint);
@@ -47,7 +57,7 @@ export function options(o: Options): Options {
       !["127.0.0.1", "localhost", "[::1]"].includes(u.hostname))
   )
     throw Error();
-  return { key, endpoint, env, release, route, persist };
+  return { key, endpoint, env, release, route, persist, messages };
 }
 // Data properties only, so that no getter of the host runs. A Proxy can still
 // throw from its traps. The failure itself must be reported all the same.
@@ -256,32 +266,35 @@ export function session(
     const ts = Date.now();
     if (disabled || !max || Math.random() >= rate) return;
     const e = fit(
-      clean({
-        v: 1,
-        event_id: uuid(),
-        ts,
-        type,
-        platform,
-        env: o.env,
-        release: o.release,
-        sdk: { name: platform, version: "1.0.0" },
-        error: { name, message, frames },
-        breadcrumbs: crumbs,
-        context: {
-          age: Math.max(0, Math.floor((ts - start) / 1000)),
-          session: id,
-          path: "",
-          route: o.route || "",
-          language: "",
-          viewport: "",
-          device: "",
-          os: "",
-          browser: "",
-          online: true,
-          ...context(),
+      clean(
+        {
+          v: 1,
+          event_id: uuid(),
+          ts,
+          type,
+          platform,
+          env: o.env,
+          release: o.release,
+          sdk: { name: platform, version: "1.0.0" },
+          error: { name, message, frames },
+          breadcrumbs: crumbs,
+          context: {
+            age: Math.max(0, Math.floor((ts - start) / 1000)),
+            session: id,
+            path: "",
+            route: o.route || "",
+            language: "",
+            viewport: "",
+            device: "",
+            os: "",
+            browser: "",
+            online: true,
+            ...context(),
+          },
+          ...(interval ? { interval } : {}),
         },
-        ...(interval ? { interval } : {}),
-      }),
+        o.messages,
+      ),
     );
     if (type === "heartbeat") {
       // One waiting heartbeat says as much as thirty. During a long outage they
@@ -360,7 +373,7 @@ export function session(
         ...load
           .map((e) => ({ ...e, context: { ...e?.context, session: id } }))
           .filter(valid)
-          .map((e) => fit(clean(e))),
+          .map((e) => fit(clean(e, o.messages))),
         ...queue,
       ].slice(-30);
       snapshot();

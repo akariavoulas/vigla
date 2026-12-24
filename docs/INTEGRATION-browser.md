@@ -37,3 +37,9 @@ npm run demo
 ```
 
 Open http://127.0.0.1:4173 in a browser. Each break button exercises a different failure. Check the counter and submit the form using invented data. Start with a new app name if demo already exists.
+
+## The developer's own error message (off by default)
+
+By default only words from a fixed technical list leave the device, so an error such as "Invoice total mismatch" arrives without its sentence. To receive the sentence for one app, switch it on in two places: pass `messages: true` to `Vigla.init`, and run `vigla app messages-on <app>` on the collector (`messages-off` switches it back). Both are needed. With either one off, only the fixed words are kept.
+
+With messages on, the same patterns are still removed (e-mail addresses, phone and account numbers, tokens, addresses, home folders), letters of any language stay, and quoted text stays only when it looks like a name from the code. A personal name written as plain words in an error message cannot be recognized and will pass. Switch messages on only for an app whose error messages you wrote yourself and that do not include what users type, say or upload.

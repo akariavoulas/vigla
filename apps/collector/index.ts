@@ -271,13 +271,23 @@ export function cli(s: Store, args: string[]) {
     );
   } else if (command === "app" && action === "list")
     console.table(
-      s.db.prepare("SELECT id,origins,lang,enabled FROM apps").all(),
+      s.db.prepare("SELECT id,origins,lang,enabled,messages FROM apps").all(),
     );
   else if (command === "app" && ["off", "on"].includes(action)) {
     if (
       !s.db
         .prepare("UPDATE apps SET enabled=? WHERE id=?")
         .run(Number(action === "on"), id).changes
+    )
+      throw Error("Unknown app");
+  } else if (
+    command === "app" &&
+    ["messages-on", "messages-off"].includes(action)
+  ) {
+    if (
+      !s.db
+        .prepare("UPDATE apps SET messages=? WHERE id=?")
+        .run(Number(action === "messages-on"), id).changes
     )
       throw Error("Unknown app");
   } else if (command === "link") console.log(base + s.link(action));

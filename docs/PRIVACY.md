@@ -34,3 +34,7 @@ This is guidance, not legal advice. Version 1 covers websites and Node.js. There
 - **Google Play Data safety** — review App info and performance including crash logs and diagnostics, App activity including app interactions, and Device or other IDs if applicable. Assess collection, sharing, optionality, purposes, transport encryption and deletion. Check how hosted collectors, alert processors and WebViews affect your answers.
 
 Do not claim that a build collects no data merely because it runs on your own server.
+
+## Optional: error messages
+
+An app can be switched to keep the developer's own error sentence (see the integration guides). This is off for every app until its owner turns it on in the recorder and on the collector. When it is on, the privacy text of that app should say that the text of error messages is collected after automatic removal of addresses, numbers and keys.

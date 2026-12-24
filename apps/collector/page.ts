@@ -1,8 +1,10 @@
 import type { Store, Issue } from "./store.js";
 import { explain } from "./explain.js";
 export function summary(s: Store, i: Issue, reason = "") {
-  const el =
-    s.db.prepare("SELECT lang FROM apps WHERE id=?").get(i.app)?.lang === "el";
+  const settings = s.db
+    .prepare("SELECT lang,messages FROM apps WHERE id=?")
+    .get(i.app);
+  const el = settings?.lang === "el";
   const t = (en: string, gr: string) => (el ? gr : en);
   const event = s.latest(i.id);
   const facts = s.db
@@ -83,8 +85,14 @@ export function summary(s: Store, i: Issue, reason = "") {
       ? t("session since ", "συνεδρία από ")
       : t("sessions since ", "συνεδρίες από ")) +
     since;
+  // The developer's own sentence, only for an app with messages switched on.
+  const said =
+    settings?.messages && event && !["check", "heartbeat"].includes(event.type)
+      ? event.error.message.slice(0, 160)
+      : "";
   const message =
     (pulse ? "" : what + " · " + location + "\n" + count + "\n") +
+    (pulse || !said ? "" : "\u00ab" + said + "\u00bb\n") +
     detail +
     "\n" +
     t("Your move: ", "Μένει σε σένα: ") +

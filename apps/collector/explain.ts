@@ -1,4 +1,4 @@
-import type { EventV1 } from "../../packages/core/index.js";
+import { words, type EventV1 } from "../../packages/core/index.js";
 type Rule = [RegExp, "certain" | "likely", string, string];
 const rules: Rule[] = [
   [
@@ -179,7 +179,11 @@ const rules: Rule[] = [
   ],
 ];
 export function explain(e: EventV1 | undefined, el: boolean) {
-  const text = e ? [e.type, e.error.name, e.error.message].join(" ") : "";
+  // The rules know the fixed list of words. A whole sentence, kept for an app
+  // with messages on, is reduced to that list here and matched the same way.
+  const text = e
+    ? [e.type, e.error.name, words(e.error.message)].join(" ")
+    : "";
   const hit = rules.find(([re]) => re.test(text));
   const confidence = hit?.[1] ?? "unknown";
   const [what, cause, action] = (

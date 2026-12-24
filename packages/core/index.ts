@@ -57,7 +57,7 @@ export interface EventV1 {
   };
   interval?: number;
 }
-export function scrub(input: string, tokens = true) {
+export function scrub(input: string, tokens = true, ascii = true) {
   const text = input
     .slice(0, 2048)
     .replace(/[?#][^\s]*/g, "")
@@ -75,7 +75,7 @@ export function scrub(input: string, tokens = true) {
     .replace(/\b[\da-f]{16,}/gi, "~");
   return (tokens ? text.replace(/[A-Za-z0-9_+/-]{24,}={0,2}/g, "~") : text)
     .replace(/\+?\d(?:[ ().-]{0,3}\d){6,}/g, "~")
-    .replace(/[^ -~]+/g, "~");
+    .replace(ascii ? /[^ -~]+/g : /[^\p{L}\p{M}\p{N} -~]+/gu, "~");
 }
 // A slash is part of the base64 alphabet, so the token rule above would treat
 // "/srv/app/services/orders" as one long key. In a path each segment is judged
@@ -151,7 +151,7 @@ const greek: [RegExp, string][] = [
   [/ αποθηκευ/, "save"],
   [/ φορτω/, "load"],
 ];
-function words(value: string) {
+export function words(value: string) {
   const text = value.slice(0, 2048);
   const found: string[] = scrub(text).match(terms) || [];
   if (/[\u0370-\u03ff]/.test(text)) {
@@ -168,13 +168,33 @@ function words(value: string) {
   }
   return found.join(" ").slice(0, 500);
 }
+// The developer's own sentence, for an app whose owner switched messages on.
+// The same patterns are removed as everywhere else, letters of any script
+// stay, and quoted text stays only when it looks like a name from the code
+// (a module, a field, a path), because quotes are where data usually sits.
+function prose(value: string) {
+  return scrub(
+    value
+      .slice(0, 2048)
+      .replace(/[\u00ab\u00bb\u201c\u201d\u201e]/g, '"')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/(["'`])([^"'`]{0,200})\1/g, (_, q, inner) =>
+        /^[\w.$/\\:-]{1,80}$/.test(inner) ? q + inner + q : q + "~" + q,
+      ),
+    true,
+    false,
+  )
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 500);
+}
 function label(value: string, n = 64) {
   const s = scrub(value);
   return /^[a-z][\w.-]*(?: \d{1,3})?$/i.test(s) && !s.includes(".")
     ? s.slice(0, n)
     : "~";
 }
-export function clean(e: EventV1): EventV1 {
+export function clean(e: EventV1, messages = false): EventV1 {
   const c = e.context,
     err = e.error;
   const version = (s: string) =>
@@ -203,7 +223,7 @@ export function clean(e: EventV1): EventV1 {
           : err.name.includes(".")
             ? "~"
             : identifier(err.name, 80),
-      message: words(err.message),
+      message: messages ? prose(err.message) : words(err.message),
       frames: err.frames.slice(0, 50).map((f) => ({
         ...f,
         file: sourceFile(f.file),

@@ -28,6 +28,7 @@ export type App = {
   origins: string;
   lang: "el" | "en";
   enabled: number;
+  messages: number;
 };
 export class Store {
   db: DatabaseSync;
@@ -67,6 +68,15 @@ export class Store {
         .some((col) => col.name === "mapped")
     )
       this.db.exec("ALTER TABLE events ADD COLUMN mapped INTEGER DEFAULT 0");
+    // Whether the developer's own error sentence is kept. Off for every app
+    // until its owner turns it on, and the recorder has to ask for it as well.
+    if (
+      !this.db
+        .prepare("PRAGMA table_info(apps)")
+        .all()
+        .some((col) => col.name === "messages")
+    )
+      this.db.exec("ALTER TABLE apps ADD COLUMN messages INTEGER DEFAULT 0");
   }
   create(id: string, origins: string[] = [], lang = "en") {
     if (
@@ -77,7 +87,9 @@ export class Store {
       throw Error("Invalid app, language or origin");
     const token = key();
     this.db
-      .prepare("INSERT INTO apps VALUES(?,?,?,?,1)")
+      .prepare(
+        "INSERT INTO apps(id,key,origins,lang,enabled) VALUES(?,?,?,?,1)",
+      )
       .run(id, token, origins.join(" "), lang);
     return token;
   }
@@ -115,9 +127,9 @@ export class Store {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       for (const raw of events) {
-        let e = clean(raw);
+        let e = clean(raw, !!app.messages);
         const mapped = mapFrames(this.db, app.id, e);
-        if (mapped) e = fit(clean(e));
+        if (mapped) e = fit(clean(e, !!app.messages));
         const at = this.now();
         if (
           !this.db
