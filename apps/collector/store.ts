@@ -1,8 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { randomBytes, timingSafeEqual, createHmac } from "node:crypto";
-import { clean, type EventV1 } from "../../packages/core/index.js";
+import {
+  randomUUID,
+  randomBytes,
+  timingSafeEqual,
+  createHmac,
+} from "node:crypto";
+import { fingerprint, clean, type EventV1 } from "../../packages/core/index.js";
 
 export const key = () => randomBytes(32).toString("base64url");
 export function same(a: string, b: string) {
@@ -40,6 +45,9 @@ export class Store {
     this.db.exec(`PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;
  CREATE TABLE IF NOT EXISTS apps(id TEXT PRIMARY KEY,key TEXT UNIQUE,origins TEXT,lang TEXT,enabled INTEGER);
  CREATE TABLE IF NOT EXISTS events(app TEXT,id TEXT,at INTEGER,body TEXT,issue TEXT,PRIMARY KEY(app,id));
+ CREATE TABLE IF NOT EXISTS issues(id TEXT PRIMARY KEY,app TEXT,fp TEXT,first INTEGER,last INTEGER,total INTEGER,state TEXT,release TEXT, UNIQUE(app,fp));
+ CREATE INDEX IF NOT EXISTS event_issue ON events(issue,at);
+ CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY,issue TEXT REFERENCES issues(id) ON DELETE CASCADE,reason TEXT,at INTEGER,processed INTEGER DEFAULT 0);
  CREATE INDEX IF NOT EXISTS event_time ON events(at);`);
   }
   create(id: string, origins: string[] = [], lang = "en") {
@@ -81,9 +89,47 @@ export class Store {
     try {
       for (const raw of events) {
         const e = clean(raw);
+        const at = this.now();
+        if (
+          !this.db
+            .prepare("INSERT OR IGNORE INTO events VALUES(?,?,?,?,NULL)")
+            .run(app.id, e.event_id, at, JSON.stringify(e)).changes ||
+          e.type === "heartbeat"
+        )
+          continue;
+        const fp = fingerprint(e, app.id);
+        const old = this.db
+          .prepare("SELECT * FROM issues WHERE app=? AND fp=?")
+          .get(app.id, fp) as Issue | undefined;
+        const id = old?.id ?? randomUUID();
+        const total = (old?.total ?? 0) + 1;
+        if (!old)
+          this.db
+            .prepare("INSERT INTO issues VALUES(?,?,?,?,?,1,'open',?)")
+            .run(id, app.id, fp, at, at, e.release);
+        else
+          this.db
+            .prepare("UPDATE issues SET last=?, total=?, state=? WHERE id=?")
+            .run(
+              at,
+              total,
+              old.state === "resolved" ? "reopened" : old.state,
+              id,
+            );
         this.db
-          .prepare("INSERT OR IGNORE INTO events VALUES(?,?,?,?,NULL)")
-          .run(app.id, e.event_id, this.now(), JSON.stringify(e));
+          .prepare("UPDATE events SET issue=? WHERE app=? AND id=?")
+          .run(id, app.id, e.event_id);
+        const reason = !old
+          ? "new"
+          : old.state === "resolved"
+            ? "again"
+            : [10, 100, 1000].includes(total)
+              ? "threshold"
+              : "";
+        if (reason && old?.state !== "muted")
+          this.db
+            .prepare("INSERT INTO signals(issue,reason,at) VALUES(?,?,?)")
+            .run(id, reason, at);
       }
       this.db.exec("COMMIT");
     } catch (err) {
@@ -91,11 +137,43 @@ export class Store {
       throw err;
     }
   }
+  change(id: string, state: "muted" | "resolved") {
+    return this.db
+      .prepare("UPDATE issues SET state=? WHERE id=?")
+      .run(state, id).changes;
+  }
+  issue(id: string) {
+    return this.db.prepare("SELECT * FROM issues WHERE id=?").get(id) as
+      Issue | undefined;
+  }
+  latest(id: string): EventV1 | undefined {
+    const row = this.db
+      .prepare(
+        "SELECT body FROM events WHERE issue=? ORDER BY at DESC,rowid DESC LIMIT 1",
+      )
+      .get(id);
+    return row && JSON.parse(String(row.body));
+  }
   retain(days = Number(process.env.VIGLA_EVENT_DAYS || 30)) {
     if (!(days > 0)) throw Error("Invalid retention");
     this.db
       .prepare("DELETE FROM events WHERE at<?")
       .run(this.now() - 86400000 * days);
+    const lifetime = Number(process.env.VIGLA_ISSUE_DAYS || 180);
+    if (lifetime > 0)
+      this.db
+        .prepare("DELETE FROM issues WHERE last<?")
+        .run(this.now() - 86400000 * lifetime);
     this.db.exec("PRAGMA wal_checkpoint(PASSIVE)");
   }
 }
+
+export type Issue = {
+  id: string;
+  app: string;
+  first: number;
+  last: number;
+  total: number;
+  state: string;
+  release: string;
+};

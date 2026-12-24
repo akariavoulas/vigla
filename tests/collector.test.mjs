@@ -63,3 +63,33 @@ for (const gate of ["limit", "client"])
     assert.equal((await post()).status, 200);
     assert.equal((await post()).status, 429);
   });
+test("group releases, deduplicate retries, reopen, mute and expire", async (t) => {
+  let clock = Date.now();
+  const { s, post } = await setup(t, { now: () => clock });
+  const a = event(),
+    b = event();
+  b.release = "r2";
+  b.error.frames[0].line++;
+  await post([a, a, b]);
+  const rows = s.db.prepare("SELECT * FROM issues").all();
+  assert.equal(rows.length, 1);
+  const [{ id, total, release }] = rows;
+  assert.equal(total, 2);
+  assert.equal(release, "r1");
+  s.change(id, "resolved");
+  await post();
+  assert.equal(s.issue(id).state, "reopened");
+  s.change(id, "muted");
+  await post(Array.from({ length: 10 }, () => event()));
+  assert.equal(s.issue(id).total, 13);
+  assert.deepEqual(
+    s.db
+      .prepare("SELECT reason FROM signals")
+      .all()
+      .map((r) => r.reason),
+    ["new", "again"],
+  );
+  clock += 181 * 86400000;
+  s.retain();
+  assert.equal(s.issue(id), undefined);
+});
