@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.runtime/
+.npm-cache/
+.browsers/
+.data/
+.env
+test-results/
+playwright-report/
+*.log
