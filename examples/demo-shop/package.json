@@ -1,0 +1,9 @@
+{
+  "name": "@vigla/demo-shop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/checkout.js",
+  "types": "dist/checkout.d.ts",
+  "license": "MIT"
+}

@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Northwind Candles (demo store)</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" class="library" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <g id="bag" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M4.5 7.5h15L21 21H3zM8 9V6a4 4 0 0 1 8 0v3"/>
+      </g>
+      <!-- Shared glass, wax, letterpress label and flame. -->
+      <linearGradient id="glass">
+        <stop stop-color="#241213" stop-opacity=".54"/>
+        <stop offset=".04" stop-color="#341a08" stop-opacity=".18"/>
+        <stop offset=".09" stop-color="white" stop-opacity=".1"/>
+        <stop offset=".14" stop-color="#fffdec" stop-opacity=".4"/>
+        <stop offset=".18" stop-color="white" stop-opacity=".14"/>
+        <stop offset=".3" stop-color="#ffebba" stop-opacity=".26"/>
+        <stop offset=".58" stop-color="#ffb965" stop-opacity="0"/>
+        <stop offset=".86" stop-color="#290918" stop-opacity=".32"/>
+        <stop offset=".95" stop-color="#f8a871" stop-opacity=".15"/>
+        <stop offset="1" stop-color="#1b0b16" stop-opacity=".5"/>
+      </linearGradient>
+      <radialGradient id="glow">
+        <stop stop-color="#fffbd0"/>
+        <stop offset=".36" stop-color="#ffc661" stop-opacity=".65"/>
+        <stop offset="1" stop-color="#ffaf4e" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="paper">
+        <stop stop-color="#dac5a3"/>
+        <stop offset=".16" stop-color="#fff5da"/>
+        <stop offset=".53" stop-color="#fff8e9"/>
+        <stop offset="1" stop-color="#e0cbaa"/>
+      </linearGradient>
+      <linearGradient id="floor" x2=".28" y2="1">
+        <stop stop-color="#fff8dc" stop-opacity=".85"/>
+        <stop offset="1" stop-color="#ffeac8" stop-opacity=".19"/>
+      </linearGradient>
+      <radialGradient id="shade">
+        <stop stop-color="#351416" stop-opacity=".67"/>
+        <stop offset="1" stop-color="#4f1b08" stop-opacity="0"/>
+      </radialGradient>
+      <filter id="grain">
+        <feTurbulence type="fractalNoise" baseFrequency=".65" numOctaves="3" stitchTiles="stitch"/>
+        <feColorMatrix type="saturate" values="0"/>
+      </filter>
+      <rect id="texture" width="400" height="340" opacity=".16" filter="url(#grain)"/>
+      <path id="vessel" d="M119 114H281L278 265Q278 286 200 286T122 265Z"/>
+      <g id="candle">
+        <path fill="url(#floor)" d="M0 235h400v105H0z"/>
+        <ellipse cx="176" cy="279" rx="157" ry="25" fill="url(#shade)"/>
+        <ellipse cx="200" cy="271" rx="81" ry="18" fill="#331b13" opacity=".26"/>
+        <use href="#vessel" fill="currentColor"/>
+        <use href="#vessel" fill="url(#glass)"/>
+        <path fill="#210d09" opacity=".26" d="M122 259c5 22 150 22 156 0v7c-5 27-151 27-156 0"/>
+        <path fill="none" stroke="#fff4d8" opacity=".45" stroke-width="2" d="M125 264c6 21 142 22 150 2M125 129l2 122M274 133l-1 75"/>
+        <ellipse cx="200" cy="114" rx="81" ry="16" fill="currentColor" stroke="#fff8e0" stroke-opacity=".62" stroke-width="2"/>
+        <ellipse cx="200" cy="115" rx="77" ry="13" fill="url(#glass)"/>
+        <ellipse cx="200" cy="117" rx="73" ry="10" fill="#fff1d2"/>
+        <ellipse cx="200" cy="114" rx="44" ry="7" fill="#f3c772" opacity=".5"/>
+        <circle cx="200" cy="92" r="77" fill="url(#glow)"/>
+        <path d="M200 115q2-9-1-18" fill="none" stroke="#482d20" stroke-linecap="round" stroke-width="3"/>
+        <path d="M200 104C171 94 204 64 201 46C221 82 216 99 200 104" fill="#ffa01c"/>
+        <path d="M200 102C179 92 206 71 202 57C213 78 215 95 200 102" fill="#fffce1"/>
+        <path d="M200 100q-8-4 0-19q9 15 0 19" fill="white"/>
+        <path d="M139 151q61 11 122 0v98q-61 13-122 0Z" fill="#2f150e" opacity=".16"/>
+        <path d="M139 149q61 11 122 0v98q-61 13-122 0Z" fill="url(#paper)"/>
+        <g transform="translate(200 188)" stroke="#75432d" fill="none" stroke-linecap="round" stroke-width="1.4">
+          <path d="M-23 4h46M-15 9h30M-6 14H6M-10 3a10 10 0 0 1 20 0M0-12v-8M-10-10l-4-6M10-10l4-6M-16-4l-6-3M16-4l6-3"/>
+        </g>
+        <g fill="#4a2d22" text-anchor="middle">
+          <text x="200" y="221" font-family="serif" font-size="13" letter-spacing="1.1">NORTHWIND</text>
+          <text x="201" y="237" font-family="sans-serif" font-size="7.5" letter-spacing="2.7">CANDLES</text>
+        </g>
+      </g>
+
+      <!-- Evergreen silhouettes and leafy branches. -->
+      <path id="fir" d="M0 0L-8 22l4-2-10 18 7-3-13 19 10-3-16 21 13-3-19 25 17-5-23 29 35-6v15h6v-15l35 6-24-29 17 5-18-25 13 3-16-21 10 3-13-19 7 3L4 20l5 2Z"/>
+      <g id="forest">
+        <use href="#fir" transform="translate(0 21) scale(.8)"/>
+        <use href="#fir" transform="translate(28 2) scale(.96)"/>
+        <use href="#fir" transform="translate(61 54) scale(.6)"/>
+        <use href="#fir" transform="translate(87 27) scale(.85)"/>
+        <use href="#fir" transform="translate(115 61) scale(.5)"/>
+      </g>
+      <g id="sprig" fill="currentColor">
+        <path d="M0 0Q-43-41-44-100M-16-20l-28-19M-34-55l7-21M-39-70l-22-20" stroke="currentColor" stroke-width="2" fill="none"/>
+        <path d="M-43-86Q-59-99-42-126Q-31-101-43-86M-35-56Q-30-90-9-95Q-12-69-35-56M-37-67Q-61-65-77-97Q-47-92-37-67M-28-39Q-66-36-85-59Q-46-65-28-39M-21-26Q-24-58-2-66Q2-45-21-26M-8-12Q-44-8-57-23Q-32-31-8-12M-6-9Q-14-27 4-42Q11-21-6-9"/>
+      </g>
+      <path d="M28 0Q78 74 40 122Q53 55 28 0M99-4Q107 96 53 130Q89 71 99-4M135 53Q77 54 49 132Q103 75 135 53M7 39Q-2 104 38 135Q12 75 7 39M74 25Q43 69 44 131Q72 81 74 25" id="grass"/>
+      <g id="pine" stroke="currentColor" fill="none" stroke-linecap="round">
+        <path d="M0 0Q-56-26-99-86" stroke-width="3"/>
+        <path d="M-8-4l-42-3m32-2-52-6m41 1-56-10m46 4-53-16m41 8-49-20m40 10-49-22m39 12-45-26m35 16-37-30m30 19-24-30m17 24-16-36m23 44-12-42m19 51-9-42m20 53-11-46m20 54-9-45m19 53-9-41m20 51-8-43m19 51-10-38m19 42-7-29" stroke-width="2"/>
+      </g>
+      <g id="fig">
+        <path d="M0-50c5 28 32 31 32 56a32 30 0 1 1-64 0c0-25 26-28 29-56" fill="#4f263c"/>
+        <path d="M-4-42c0 21-23 25-23 48a27 24 0 0 0 54 0c0-21-26-34-28-48" fill="#fbd997"/>
+        <path d="M-1-21c5 13 20 11 22 28A21 18 0 1 1-21 7C-19-9-6-9-1-21" fill="#bb4750"/>
+        <path d="M0-10v12M-4 10l-10 7m6-11-9 2m13-5-7-7m10 17v8M6 4l5-8M6 11l7 6M10 7l7 1" stroke="#ffb97a" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 5"/>
+      </g>
+    </defs>
+  </svg>
+
+  <header>
+    <div class="wrap masthead">
+      <div class="brand">
+        <svg viewBox="0 0 52 54" aria-hidden="true">
+          <path fill="currentColor" d="M26 2c1 10-14 16-7 25 2 3 6 3 7 3-6-4 1-10 1-13 2 5 7 8 1 13C43 26 33 11 26 2"/>
+          <path stroke="currentColor" fill="none" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" d="M15 33q11 4 22 0v14q-11 5-22 0zM5 32l5-1M4 20l6 2M10 9l4 5m33 18-5-1m6-11-6 2M42 9l-4 5"/>
+        </svg>
+        <span>Northwind Candles<span class="sr-only"> (demo store)</span></span>
+      </div>
+      <p class="notice">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="8.5"/><path d="M10 9v5M10 5.5v2"/></svg>
+        Demo store - nothing is really sold
+      </p>
+      <a href="#cart" data-vigla-name="View-cart">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#bag"/></svg>
+        Cart <span id="count">0</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="intro">
+      <h1>The candle <em>collection</em></h1>
+      <p>Hand-poured soy wax <span>·</span> 8 oz <span>·</span> 45-hour burn</p>
+    </div>
+    <div id="products">
+      <article id="cedar">
+        <svg viewBox="0 0 400 340" aria-hidden="true">
+          <g id="cedar-art">
+            <linearGradient id="woods" x2="0" y2="1">
+              <stop stop-color="#9ab8a7"/><stop offset=".5" stop-color="#e7e2bb"/><stop offset="1" stop-color="#739284"/>
+            </linearGradient>
+            <rect width="400" height="340" fill="url(#woods)"/>
+            <circle cx="295" cy="81" r="43" fill="#fff6cd"/>
+            <path fill="#91aa95" d="M0 72Q24 58 74 97T182 135L297 102 400 50v195H0"/>
+            <path fill="#668c7a" d="M0 81L83 116Q199 164 244 140T358 117L400 100V245H0"/>
+            <path fill="#426d5e" d="M0 115Q93 153 212 184T400 130V235H0"/>
+            <g fill="#49766a">
+              <use href="#forest" transform="translate(4 127)"/><use href="#forest" transform="translate(385 112) scale(-1.1 1.1)"/>
+            </g>
+            <g fill="#2b574b">
+              <use href="#forest" transform="translate(0 158) scale(.85)"/><use href="#forest" transform="translate(304 155) scale(.8)"/>
+            </g>
+            <g fill="#1d443b">
+              <use href="#fir" transform="translate(9 52) scale(1.7)"/><use href="#fir" transform="translate(52 132)"/><use href="#fir" transform="translate(392 69) scale(1.6)"/>
+            </g>
+            <path d="M0 209Q91 247 180 230T400 193V340H0" fill="#315247"/>
+            <path d="M0 235H400V340H0" fill="#ad9e71"/>
+            <use href="#candle" color="#426350"/>
+            <use href="#pine" color="#375640" transform="translate(130 276) rotate(5)"/>
+            <use href="#pine" color="#183f36" transform="translate(154 294) rotate(-23)"/>
+            <use href="#pine" color="#4d6949" transform="translate(114 282) scale(.78) rotate(-49)"/>
+            <use href="#pine" color="#214a3a" transform="translate(283 280) scale(-1 1) rotate(-5)"/>
+            <use href="#pine" color="#466647" transform="translate(266 296) scale(-.84 .84) rotate(-32)"/>
+            <use href="#texture"/>
+          </g>
+        </svg>
+        <h2 id="cedar-title">Cedar Grove</h2><data value="24">$24</data>
+        <p>Cedarwood, pine &amp; moss</p>
+        <button data-vigla-name="Add-to-cart" aria-describedby="cedar-title">Add to cart</button>
+      </article>
+      <article id="amber">
+        <svg viewBox="0 0 400 340" aria-hidden="true">
+          <g id="amber-art">
+            <linearGradient id="sunset" x2="0" y2="1">
+              <stop stop-color="#f8b071"/><stop offset=".52" stop-color="#ffe4a3"/><stop offset="1" stop-color="#c46434"/>
+            </linearGradient>
+            <rect width="400" height="340" fill="url(#sunset)"/>
+            <circle cx="92" cy="93" r="52" fill="#fff3ba"/>
+            <path d="M0 151Q95 124 144 129T273 100T400 77V240H0" fill="#efab64"/>
+            <path d="M0 105Q78 116 147 151T278 145T400 141V260H0" fill="#da8346"/>
+            <path d="M0 158C118 232 245 118 400 126V260H0" fill="#f3a558"/>
+            <path d="M0 204Q246 176 305 201T400 204V262H0" fill="#bd5c34"/>
+            <path d="M0 174Q166 250 400 149V242H0" fill="#984529"/>
+            <path d="M0 235H400V340H0" fill="#d78a4f"/>
+            <use href="#sprig" color="#843e25" transform="translate(355 254) scale(-1.25 1.25) rotate(-6)"/>
+            <use href="#sprig" color="#ad5926" transform="translate(410 189) scale(1.48) rotate(-7)"/>
+            <use href="#candle" color="#bd5923"/>
+            <use href="#sprig" color="#7b4320" transform="translate(255 294) scale(-1.12 1.12) rotate(-31)"/>
+            <use href="#sprig" color="#99521d" transform="translate(119 300) rotate(10)"/>
+            <ellipse cx="93" cy="301" rx="72" ry="15" fill="url(#shade)"/>
+            <g transform="translate(94 269) rotate(-18)">
+              <circle r="40" fill="#b8480e"/><circle r="37" fill="#ffdb8d"/><circle r="33" fill="#ec7a1a"/>
+              <path d="M-33 0H33M0-33V33M-24-24L24 24M24-24L-24 24" stroke="#ffdb8d" stroke-width="3"/>
+              <circle r="6" fill="#ffe5ab"/>
+              <circle r="25" fill="none" stroke="#ffba48" stroke-width="10" stroke-dasharray="2 3"/>
+            </g>
+            <use href="#texture"/>
+          </g>
+        </svg>
+        <h2 id="amber-title">Amber Dusk</h2><data value="28">$28</data>
+        <p>Amber, orange &amp; vanilla</p>
+        <button data-vigla-name="Add-to-cart" aria-describedby="amber-title">Add to cart</button>
+      </article>
+      <article id="sea">
+        <svg viewBox="0 0 400 340" aria-hidden="true">
+          <g id="sea-art">
+            <linearGradient id="sky" x2="0" y2="1">
+              <stop stop-color="#83b5c5"/><stop offset=".47" stop-color="#e4ede1"/><stop offset="1" stop-color="#559398"/>
+            </linearGradient>
+            <rect width="400" height="340" fill="url(#sky)"/>
+            <circle cx="304" cy="88" r="42" fill="#fff4d9"/>
+            <path d="M0 87Q34 92 70 122L99 125L175 165H0M400 95L366 98L339 133L273 163H400" fill="#76a3ae"/>
+            <path d="M0 113L47 124L63 150L121 166H0M400 124L375 130L365 153L320 166H400" fill="#4a7887"/>
+            <path d="M0 161H400V259H0" fill="#437f91"/>
+            <path d="M0 181Q62 189 132 179T400 175V235H0" fill="#7fb6b8"/>
+            <path d="M0 200Q71 186 172 208T400 196V252H0" fill="#3c858a"/>
+            <path d="M0 208Q52 230 180 215T400 229V255H0" fill="#a3d6c9"/>
+            <path d="M0 176h80m208-5h45m-64 8h35m-21 7h44m-290 6h56m260-2h49M0 205q42-13 110-5m170 15q80-15 125-4" stroke="#fff4de" stroke-width="2" opacity=".8" fill="none"/>
+            <path d="M59 66q10-2 17 7 3-10 14-13m4-15q9-2 13 5 5-7 12-6M33 87q7-3 15 3 2-7 10-10" fill="none" stroke="#345964" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M0 235H400V340H0" fill="#c6b89a"/>
+            <use href="#candle" color="#367585"/>
+            <g fill="#4e7362">
+              <use href="#grass" transform="translate(0 157)"/>
+              <use href="#grass" transform="translate(401 204) scale(-.71 .71)"/>
+            </g>
+            <ellipse cx="304" cy="295" rx="59" ry="12" fill="url(#shade)"/>
+            <g transform="translate(307 295) rotate(24)">
+              <path d="M-8 0L-37-35Q-44-44-31-50Q-29-62-16-60Q0-73 16-60Q31-62 32-49Q46-45 37-33L9 0Z" fill="#fff4dd" stroke="#d8ad87" stroke-width="2"/>
+              <path d="M-6-4L-30-47M-3-4L-16-59M0-4V-64M3-4L16-59M6-4L31-48" stroke="#deb797" fill="none" stroke-width="2.5"/>
+            </g>
+            <ellipse cx="75" cy="283" rx="32" ry="11" fill="#807864"/>
+            <ellipse cx="112" cy="289" rx="18" ry="8" fill="#a59375"/>
+            <ellipse cx="67" cy="299" rx="11" ry="5" fill="#ede0c5"/>
+            <use href="#texture"/>
+          </g>
+        </svg>
+        <h2 id="sea-title">Sea Mist</h2><data value="22">$22</data>
+        <p>Sea salt, sage &amp; driftwood</p>
+        <button data-vigla-name="Add-to-cart" aria-describedby="sea-title">Add to cart</button>
+      </article>
+      <article id="wild">
+        <svg viewBox="0 0 400 340" aria-hidden="true">
+          <g id="wild-art">
+            <linearGradient id="dawn" x2="0" y2="1">
+              <stop stop-color="#d496a5"/><stop offset=".48" stop-color="#ffd9bc"/><stop offset="1" stop-color="#b27484"/>
+            </linearGradient>
+            <rect width="400" height="340" fill="url(#dawn)"/>
+            <circle cx="98" cy="95" r="45" fill="#fff0d6"/>
+            <path d="M0 127Q102 106 221 138T400 89V246H0" fill="#d28892"/>
+            <path d="M0 109Q130 134 206 194Q313 128 400 136V244H0" fill="#af637a"/>
+            <path d="M0 172C141 222 264 130 400 187V247H0" fill="#934f6a"/>
+            <path d="M0 193C141 245 251 234 400 148V250H0" fill="#703952"/>
+            <path d="M0 235H400V340H0" fill="#c47b76"/>
+            <use href="#sprig" transform="translate(418 191) rotate(-10) scale(1.62)" color="#733a56"/>
+            <use href="#sprig" transform="translate(344 243) scale(-1.29 1.29)" color="#4c3047"/>
+            <use href="#sprig" transform="translate(18 256) scale(-.96 .96)" color="#673847"/>
+            <use href="#candle" color="#9d475f"/>
+            <use href="#sprig" transform="translate(158 288) rotate(-45) scale(1.17)" color="#444b38"/>
+            <use href="#sprig" transform="translate(263 295) scale(-1 1) rotate(-36)" color="#4f5537"/>
+            <ellipse cx="319" cy="297" rx="77" ry="16" fill="url(#shade)"/>
+            <path d="M341 206c-7 32-40 42-38 66s50 37 66 8c14-27-26-52-23-73" fill="#502139"/>
+            <path d="M338 222q-30 49-10 60M347 230q18 33 8 45" stroke="#733350" stroke-width="4" fill="none"/>
+            <use href="#fig" transform="translate(292 274) rotate(-29)"/>
+            <use href="#texture"/>
+          </g>
+        </svg>
+        <h2 id="wild-title">Wild Fig</h2><data value="26">$26</data>
+        <p>Fig leaf, plum &amp; sandalwood</p>
+        <button data-vigla-name="Add-to-cart" aria-describedby="wild-title">Add to cart</button>
+      </article>
+    </div>
+
+    <section id="cart" aria-labelledby="cart-title" tabindex="-1">
+      <div>
+        <h2 id="cart-title"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#bag"/></svg>Your cart</h2>
+        <p id="empty">Your cart is empty.</p>
+        <p role="status" id="success"></p>
+        <ul id="items"></ul>
+      </div>
+      <div class="bill">
+        <p>Total <strong id="total">$0</strong></p>
+        <button id="checkout" data-vigla-name="Checkout" disabled>
+          Checkout
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12H21M14 5L21 12L14 19"/></svg>
+        </button>
+      </div>
+      <p role="alert" id="error"></p>
+      <p role="status" class="sr-only" id="summary"></p>
+    </section>
+  </main>
+  <template id="line">
+    <li>
+      <svg viewBox="0 0 400 340" aria-hidden="true"><use/></svg>
+      <span class="name"></span>
+      <div class="stepper">
+        <button data-vigla-name="Remove-one">−</button>
+        <span class="quantity"></span>
+        <button data-vigla-name="Add-one">+</button>
+      </div>
+      <span class="subtotal"></span>
+    </li>
+  </template>
+  <script src="/settings.js"></script>
+  <script src="/recorder.js"></script>
+  <script src="/checkout.js"></script>
+</body>
+</html>

@@ -17,7 +17,8 @@
     "e2e": "playwright test",
     "size": "node scripts/size.mjs",
     "smoke": "node scripts/first-alert.mjs",
-    "demo": "node examples/demo-site/server.mjs"
+    "demo": "node examples/demo-site/server.mjs",
+    "demo:shop": "node examples/demo-shop/server.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
