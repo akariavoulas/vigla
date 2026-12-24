@@ -121,7 +121,8 @@ export class Watchdog {
             : "Cause unknown.\nYour move: Check the collector and alerts.";
         const sent = await Promise.allSettled(
           Object.values(this.routes).map(async (send) =>
-            send({ title, message }),
+            // Alektor adds a link of its own to a notice that has none.
+            send({ title, message, click: this.config.endpoint + "/status" }),
           ),
         );
         if (sent.some((r) => r.status === "fulfilled")) this.warned = !ok;

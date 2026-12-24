@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
 import { execFile } from "node:child_process";
-// A notice without a link only informs. The watchdog sends those, because
-// its one address is the collector that has just stopped answering.
+// A notice without a link only informs.
 export type Notice = { title: string; message: string; click?: string };
 export type Channels = Record<string, (n: Notice) => Promise<void>>;
 async function post(url: string, body: unknown, bark = false) {

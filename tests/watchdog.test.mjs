@@ -220,7 +220,7 @@ test("Windows launcher quotes both paths and starts Node hidden without a shell"
   });
   assert.deepEqual(calls, [[`"${args[0]}" "${args[1]}"`, 0, false]]);
 });
-test("watchdog notices carry no link and a route that fails keeps the next alert due", async (t) => {
+test("watchdog notices link to the status page and a route that fails keeps the next alert due", async (t) => {
   const { w: probe, config } = await watch(t);
   assert.equal(await probe.round(), true);
   const seen = [],
@@ -246,7 +246,11 @@ test("watchdog notices carry no link and a route that fails keeps the next alert
   assert.equal(seen.length, 3);
   await w.round();
   assert.equal(seen.length, 3);
-  assert.ok(seen.every((n) => !("click" in n)));
+  assert.ok(seen.every((n) => n.click === "http://127.0.0.1:9/status"));
+  const page = await fetch(config.endpoint + "/status");
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-type"), /^text\/html/);
+  assert.match(await page.text(), /Vigla is running|Το Vigla λειτουργεί/);
   assert.deepEqual(lines.slice(-3), [
     "alert failed local=sent",
     "check failed 4",
