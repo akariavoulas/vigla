@@ -2,6 +2,8 @@
 
 ## Verified
 
+- **Configurable switch lifetime** — 130 Node tests passed, 0 failed, 0 skipped. Playwright printed 102 passed, 34 per engine. Browser script 7,740 bytes gzip. Checked both CLI commands, expiry across a local date boundary, immediate revocation, English and Greek notifications via local fakes, mobile expiry and Home Screen text, and axe checks.
+
 - **Watchdog installation** — 128 Node tests passed, 0 failed, 0 skipped. Playwright printed 102 passed, 34 per engine. Browser script 7,740 bytes gzip. A clean tracked-file export built on Debian, passed the local first-alert smoke test and ran the six watchdog tests. Starting the executable shell script from another directory produced a heartbeat and a canary event. Verified private file permissions and refusal to overwrite.
 
 - **Phone switch** — 126 Node tests passed, 0 failed, 0 skipped. Playwright printed 102 passed, 34 per engine. Browser script 7,740 bytes gzip. Checked both languages, 320 px layout, button dimensions, axe WCAG 2.1 A/AA tags, injection with CSP bypassed for the test, strict CSP with scripts disabled, T12 in the demo, token separation, invalid requests, rate limits, revocation and fake-phone fan-out.
@@ -10,6 +12,8 @@
 
 ## Not verified
 
+- Actual Home Screen installation and persistence on iOS or Android, physical notifications and elapsed months. Tests used a mock clock, local receivers and Linux browsers.
+
 - This computer runs Debian 13 without a running user service manager. No native Windows 11 sign-in, PowerShell 5.1, COM, NTFS permissions, hidden console, macOS login, systemd activation, actual SSH host or five-minute wall-clock monitoring run. Local mocks and syntax checks do not establish those outcomes.
 
 - No owner contact, real notification provider, production proxy, phone lock screen or real-device accessibility check. The fake phone accepted the messages locally.
@@ -17,6 +21,8 @@
 - Physical phones, production data and delivery, Windows and macOS, other ICU versions and manual assistive technology testing. The browser checks use headless Linux engines and local HTTP receivers.
 
 ## Deviations
+
+- No new deviation from the follow-up request. Longer lifetimes require explicit opt-in. The switch lists app identifiers and states, so the guide distinguishes that visible information from recorded data, which the link cannot read.
 
 - No additional change to the watchdog protocol. Windows startup now uses a per-user shortcut and Windows Script Host with JScript because VBScript is optional. A policy that disables Windows Script Host prevents this startup method.
 
@@ -27,9 +33,11 @@
 
 ## Decisions
 
+- Count each day as 24 elapsed hours from issuance. The signed deadline stays fixed across DST changes and repeated visits. Show that instant in the owner’s validated `VIGLA_TZ` (UTC by default), with an offset for the repeated hour. Keep the existing signature format so previous links keep their original deadlines. Longer validity increases the time a lost URL could be used.
+
 - Resolve the checkout from each launcher's location to find the enrollment file at the root. Keep credentials out of launch arguments and service definitions. Windows `-Remove` deletes the startup entries only, preserving the enrollment. Verify that the heartbeat advances because enrollment alone creates the first row.
 
-- Give the switch a separate HMAC message format, 24-hour lifetime and SQLite generation. A CLI revoke invalidates old links in a running collector and the update checks that generation atomically. Use explicit on/off values to make repeated form submissions idempotent. Include the registered watchdog with a warning because the request covers every app.
+- Give the switch a separate HMAC message format, default 24-hour lifetime and SQLite generation. A CLI revoke invalidates old links in a running collector and the update checks that generation atomically. Use explicit on/off values to make repeated form submissions idempotent. Include the registered watchdog with a warning because the request covers every app.
 - A separate in-memory gate bounds unsigned probes at 240 and valid requests at 60 per client per minute, or the smaller configured client limit for valid requests. A bad link always gets the unknown-path response. The form posts back to its own signed URL without embedding the token in HTML. Use `switch send` for people and reserve `switch link` output for private automation.
 
 - Apply the validated `VIGLA_TZ` once at migration and app creation. Warn and fall back to UTC on a bad environment setting so alerting continues. Reject invalid CLI updates and fixed numeric offsets. Use the short English ICU zone label for both alert languages because Greek ICU can expand a short label to a long phrase. Format each instant separately.
@@ -61,6 +69,12 @@ export HOME="$PWD/.runtime/home" TMPDIR="$PWD/.runtime/tmp" PLAYWRIGHT_SKIP_VALI
 - Extracted the documented unit and checked it with `systemd-analyze --user verify .runtime/vigla-watch.service` using a temporary home and runtime directory. Exit 0. Python `plistlib.loads` parsed the LaunchAgent and assertions on its path, label and startup settings passed. Checked relative links and code fences in all three guides.
 - PowerShell 7.4.19 on Linux, `pwsh -NoLogo -NoProfile -File .runtime/verify-launcher.ps1` (temporary harness). The PowerShell parser accepted the script. With a temporary Startup directory and mocked Node lookup and COM shortcut, install, legacy migration, paths with spaces and removal passed. In PowerShell, `node apps/collector/dist/index.js watchdog export --lang el | node apps/watchdog/dist/index.js install` succeeded with disposable local data and watch paths. The Node suite tested JScript arguments and window style against a stub.
 - Full run passed with 128 Node tests, 0 failed, 0 skipped, 102 Playwright tests passed in 1.1m and 7,740 bytes gzip.
+
+### 4. Configurable switch lifetime
+
+- Added `--days N` to `vigla switch send` and `vigla switch link`. Both accept 1 through 365, defaulting to 1. The notification and page give the local expiry and immediate revocation command. The page also explains the Home Screen shortcut in both languages.
+- Before implementation, `npm install`, `npm run build` and `node --test tests/switch.test.mjs` yielded 3 passed and 4 failed. After implementation the focused suite printed 7 passed, 0 failed. With a mocked clock a 180-day link allowed GET and POST on day 100, expired at the exact deadline and returned 404 for both methods on day 181. A separate CLI process revoked a 365-day link, including a form authorized before revocation. Both commands rejected 0, 366, 1.5 and x. Missing, duplicate and unsupported flags were also tested.
+- Full run with `npm install`, `npm run build`, `npm test`, `npm run e2e` and `npm run size` passed. Node printed 130 passed, 0 failed, 0 skipped. Playwright printed 102 passed in 1.3m. Size was 7,740 bytes gzip against the 8,192-byte limit.
 
 ---
 

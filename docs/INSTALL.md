@@ -69,11 +69,23 @@ Use an ID from status. Links allow reading and changing just that issue for 24 h
 
 Set `VIGLA_LANG=el` for the Greek switch, or leave it unset for English. Recreate the collector after changing its environment. Verify that **every** configured destination, including webhooks and local Alektor, is private and trusted to control **all** apps. Use HTTPS and keep query strings out of proxy logs.
 
+For a shortcut that lasts 180 days, send the link directly to your phone.
+
 ```sh
-docker compose exec collector vigla switch send
+docker compose exec collector vigla switch send --days 180
 ```
 
-Open the notification and tap the button beside one app. The page shows the new state. Opening or previewing a link changes nothing. The link permits changes for 24 hours. Anyone with it has the same access. Leave the watchdog on to keep the collector checks working. Run `docker compose exec collector vigla switch revoke` to invalidate all outstanding switch links immediately, then send another if needed. Incident links are unaffected. For private automation only, `vigla switch link` writes the signed URL to standard output. Keep that output out of screens, logs and chat.
+Open the notification in your phone’s browser. Choose **Add to Home Screen** from the Share or browser menu. Tap the shortcut to see all apps, then tap the button beside one app to change its state. Opening or previewing the page changes nothing. Leave the watchdog on to keep the collector checks working.
+
+Both `vigla switch send` and `vigla switch link` accept an optional `--days N` with a whole number from 1 through 365. The default is **1 day**. Each day lasts 24 hours from issuance. The notification and page show the expiry date and time in the owner’s `VIGLA_TZ` (default UTC). Using the shortcut does not extend the expiry. Reserve `switch link` for private automation because it prints the URL to standard output. Keep that output out of screens, logs and chat.
+
+**Choose the shortest useful lifetime.** The signed URL is a bearer capability. Anyone holding it can see app names and recording states and turn recording on or off for any app until the link expires or is revoked. It cannot read recorded data, incidents or alert history. A longer lifetime also gives anyone who obtains the URL more time to interrupt monitoring. Protect the phone and its synced shortcuts. If a device is lost or the URL is shared, revoke all switch links immediately on the collector.
+
+```sh
+docker compose exec collector vigla switch revoke
+```
+
+Revocation also blocks changes from already open pages. It leaves incident links and current app states unchanged. Review those states, then send a new link and replace the old shortcut. Deleting a shortcut alone does not revoke the link.
 
 ### Storage and local operation
 

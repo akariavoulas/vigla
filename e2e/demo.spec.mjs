@@ -607,8 +607,26 @@ test("switch resists stored script and attribute injection and passes mobile axe
     for (const lang of ["en", "el"]) {
       if (lang === "en") delete process.env.VIGLA_LANG;
       else process.env.VIGLA_LANG = lang;
-      await p.goto(config.options.endpoint + s.switchLink());
+      const link = new URL(s.switchLink(180), config.options.endpoint);
+      await p.goto(link.href);
       await expect(p.locator("html")).toHaveAttribute("lang", lang);
+      const until = new Date(Number(link.searchParams.get("expires")));
+      const date = new Intl.DateTimeFormat(lang, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: s.ownerZone,
+      }).format(until);
+      await expect(p.locator("time")).toHaveAttribute(
+        "datetime",
+        until.toISOString(),
+      );
+      await expect(p.locator("time")).toContainText(date);
+      await expect(p.locator("time")).toContainText(s.ownerZone);
+      await expect(p.locator("main")).toContainText("vigla switch revoke");
+      await expect(p.locator("main")).toContainText(
+        lang === "el" ? "αρχική οθόνη" : "Home Screen",
+      );
       await expect(p.locator("h2").filter({ hasText: attack })).toHaveCount(1);
       expect(await p.evaluate(() => window.injected)).toBeUndefined();
       await expect(p.locator("script")).toHaveCount(0);

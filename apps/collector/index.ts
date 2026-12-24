@@ -125,7 +125,8 @@ export function collector(
       if (!switches.accept(visitor, 1, Math.min(perClient, 60), store.now()))
         return send(429);
       const nonce = privatePage(res);
-      if (req.method === "GET") return res.end(switchPage(store, nonce));
+      if (req.method === "GET")
+        return res.end(switchPage(store, nonce, access.until));
       if (req.method !== "POST") return send(405);
       if (
         req.headers["content-type"]?.split(";")[0] !==
@@ -269,8 +270,8 @@ export function cli(s: Store, args: string[]) {
   const flag = (name: string) =>
     args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
   const base = process.env.VIGLA_URL || "http://localhost:3000";
-  if (command === "switch" && args.length === 2)
-    return switchCommand(s, action, base);
+  if (command === "switch")
+    return switchCommand(s, action, base, args.slice(2));
   if (command === "sourcemaps" && action === "upload") {
     upload(s.db, flag("--release") || "", args.at(-1)!, flag("--app"));
   } else if (command === "watchdog" && action === "export") {

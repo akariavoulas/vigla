@@ -51,7 +51,7 @@ export class Store {
   db: DatabaseSync;
   secret: string;
   private started: number;
-  private defaultZone = defaultZone();
+  readonly ownerZone = defaultZone();
   constructor(
     readonly dir = process.env.VIGLA_DATA || ".data",
     readonly now = Date.now,
@@ -101,7 +101,7 @@ export class Store {
         this.db.exec(
           "ALTER TABLE apps ADD COLUMN tz TEXT NOT NULL DEFAULT 'UTC'",
         );
-        this.db.prepare("UPDATE apps SET tz=?").run(this.defaultZone);
+        this.db.prepare("UPDATE apps SET tz=?").run(this.ownerZone);
       }
       this.db.exec("COMMIT");
     } catch (error) {
@@ -121,7 +121,7 @@ export class Store {
       .prepare(
         "INSERT INTO apps(id,key,origins,lang,enabled,tz) VALUES(?,?,?,?,1,?)",
       )
-      .run(id, token, origins.join(" "), lang, this.defaultZone);
+      .run(id, token, origins.join(" "), lang, this.ownerZone);
     return token;
   }
   enrollment(endpoint: string, lang = "en") {
@@ -166,8 +166,10 @@ export class Store {
       .update(`vigla:switch:v1:${generation}:${until}`)
       .digest("base64url");
   }
-  switchLink() {
-    const until = this.now() + 86400000;
+  switchLink(days = 1) {
+    if (!Number.isInteger(days) || days < 1 || days > 365)
+      throw Error("Expected a switch lifetime of 1 to 365 days");
+    const until = this.now() + days * 86400000;
     return (
       "/s?expires=" +
       until +

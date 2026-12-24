@@ -4,13 +4,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import { Store } from "@vigla/collector";
+import { cli, Store } from "@vigla/collector";
 import { event, listen, setup } from "./helpers.mjs";
 
-const command = ({ dir, url }, action, env = {}) =>
+const command = ({ dir, url }, action, env = {}, ...options) =>
   promisify(execFile)(
     process.execPath,
-    ["apps/collector/dist/index.js", "switch", action],
+    ["apps/collector/dist/index.js", "switch", action, ...options],
     { env: { VIGLA_DATA: dir, VIGLA_URL: url, ...env } },
   );
 const post = (url, body = "app=demo&state=off") =>
@@ -19,6 +19,87 @@ const post = (url, body = "app=demo&state=off") =>
     body: new URLSearchParams(body),
     redirect: "manual",
   });
+
+const day = 86400000;
+
+test("CLI --days 180 signs a fixed expiry, displayed in the owner zone through day 100 and enforced on GET and POST", async (t) => {
+  const previous = process.env;
+  process.env = { ...previous, VIGLA_TZ: "Europe/Athens", VIGLA_LANG: "en" };
+  t.after(() => {
+    process.env = previous;
+  });
+  const until = Date.parse("2026-12-24T22:04:05Z");
+  const start = until - 180 * day;
+  let now = start;
+  const { s, url, key } = await setup(t, { now: () => now });
+  cli(s, ["app", "tz", "demo", "America/New_York"]);
+  const log = t.mock.method(console, "log", () => {});
+  cli(s, ["switch", "link", "--days", "180"]);
+  const issued = new URL(log.mock.calls[0].arguments[0]);
+  assert.equal(issued.searchParams.get("expires"), String(until));
+  const link = url + issued.pathname + issued.search;
+  now = start + 100 * day;
+  const page = await fetch(link);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(
+    html,
+    /<time datetime="2026-12-24T22:04:05.000Z">Dec 25, 2026, 00:04:05 .*Europe\/Athens<\/time>/,
+  );
+  assert.match(html, /vigla switch revoke.*immediately/);
+  assert.match(html, /Home Screen/);
+  assert.equal(s.app(key).enabled, 1);
+  assert.equal((await post(link)).status, 303);
+  assert.equal(s.app(key).enabled, 0);
+  now = until - 1;
+  const access = s.authorizeSwitch(issued);
+  assert.ok(access);
+  now = until;
+  assert.equal(s.setEnabled("demo", true, access), false);
+  assert.equal((await fetch(link)).status, 404);
+  now = start + 181 * day;
+  assert.equal((await fetch(link)).status, 404);
+  assert.equal((await post(link, "app=demo&state=on")).status, 404);
+  assert.equal(s.app(key).enabled, 0);
+});
+
+test("switch days default to one and accept only a single whole number from 1 through 365", async (t) => {
+  const now = Date.now();
+  const ctx = await setup(t, { now: () => now });
+  const log = t.mock.method(console, "log", () => {});
+  for (const days of [undefined, 1, 365]) {
+    cli(ctx.s, ["switch", "link", ...(days ? ["--days", String(days)] : [])]);
+    const link = new URL(log.mock.calls.at(-1).arguments[0]);
+    assert.equal(
+      Number(link.searchParams.get("expires")),
+      now + (days ?? 1) * day,
+    );
+  }
+  for (const value of [
+    "0",
+    "366",
+    "1.5",
+    "x",
+    "-1",
+    "1e2",
+    "0x10",
+    "+2",
+    "2 ",
+    "",
+  ]) {
+    for (const action of ["link", "send"])
+      assert.throws(() => cli(ctx.s, ["switch", action, "--days", value]));
+  }
+  for (const args of [
+    ["link", "--days"],
+    ["link", "--days", "3", "--days", "4"],
+    ["link", "--other", "3"],
+    ["revoke", "--days", "1"],
+  ])
+    assert.throws(() => cli(ctx.s, ["switch", ...args]));
+  assert.equal(log.mock.callCount(), 3);
+  assert.ok(ctx.s.authorizeSwitch(new URL(log.mock.calls[0].arguments[0])));
+});
 
 test("wrong, missing, expired and incident tokens have the unknown path response for GET and POST", async (t) => {
   let now = Date.now();
@@ -147,7 +228,9 @@ test("CLI revokes all switch links across processes, including forms in flight, 
   const incident = url + s.link(s.db.prepare("SELECT id FROM issues").get().id);
   const watch = s.enrollment(url);
   const old = url + s.switchLink();
-  const printed = (await command(ctx, "link")).stdout.trim();
+  const printed = (
+    await command(ctx, "link", {}, "--days", "365")
+  ).stdout.trim();
   assert.equal((await fetch(printed)).status, 200);
   const access = s.authorizeSwitch(new URL(printed));
   assert.ok(access);
@@ -189,18 +272,38 @@ test("switch send delivers to configured fake phones, retries only a failed chan
   await assert.rejects(
     command(ctx, "link", { VIGLA_URL: "http://example.test" }),
   );
-  const { stdout, stderr } = await command(ctx, "send", {
-    VIGLA_LANG: "el",
-    VIGLA_TOPIC: randomUUID(),
-    VIGLA_BARK_KEY: randomUUID(),
-    VIGLA_PHONE: "both",
-    VIGLA_BARK_SERVER: dest,
-    VIGLA_SERVER: dest,
-  });
+  const before = Date.now();
+  const { stdout, stderr } = await command(
+    ctx,
+    "send",
+    {
+      VIGLA_TZ: "Europe/Athens",
+      VIGLA_LANG: "el",
+      VIGLA_TOPIC: randomUUID(),
+      VIGLA_BARK_KEY: randomUUID(),
+      VIGLA_PHONE: "both",
+      VIGLA_BARK_SERVER: dest,
+      VIGLA_SERVER: dest,
+    },
+    "--days",
+    "180",
+  );
   assert.doesNotMatch(stdout + stderr, /sig=|expires=/);
   assert.equal(calls.length, 3);
   const link = calls.find((c) => c.topic).click;
+  const until = Number(new URL(link).searchParams.get("expires"));
+  assert.ok(until >= before + 180 * day && until <= Date.now() + 180 * day);
+  const date = new Intl.DateTimeFormat("el", {
+    timeZone: "Europe/Athens",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(until);
   for (const call of calls) {
+    const message = call.body ?? call.message;
+    assert.ok(message.includes(date));
+    assert.match(message, /ισχύει έως.*Europe\/Athens/);
+    assert.match(message, /vigla switch revoke.*αμέσως/);
     assert.match(call.title, /Καταγραφή/);
     assert.equal(call.url || call.click, link);
   }
@@ -213,4 +316,19 @@ test("switch send delivers to configured fake phones, retries only a failed chan
     [0, 1],
   );
   assert.equal(ctx.s.db.prepare("SELECT count(*) n FROM issues").get().n, 0);
+
+  const defaultStart = Date.now();
+  await command(ctx, "send", { VIGLA_TOPIC: randomUUID(), VIGLA_SERVER: dest });
+  assert.equal(calls.length, 4);
+  const last = calls.at(-1);
+  const expiry = Number(new URL(last.click).searchParams.get("expires"));
+  assert.ok(expiry >= defaultStart + day && expiry <= Date.now() + day);
+  const utc = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(expiry);
+  assert.ok(last.message.includes("Link valid until " + utc));
+  assert.match(last.message, /UTC.*vigla switch revoke.*immediately/);
 });

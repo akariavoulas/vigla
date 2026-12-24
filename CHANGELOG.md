@@ -1,9 +1,19 @@
 # Changelog
 
+## Unreleased · switch link lifetime
+
+- **Verified**
+  - `vigla switch send` and `vigla switch link` accept `--days N` for 1 to 365 days, with a default of 1. The bilingual page and notification show the expiry in the owner’s zone and explain immediate revocation. The page includes a Home Screen tip.
+  - The build passed with 130 Node tests, 102 browser tests and 7,740 bytes gzip. Tests covered a 180-day link on days 100 and 181, invalid values and revoking a 365-day link.
+- **Not verified**
+  - Physical phone delivery, Home Screen installation and real-time operation for months.
+- **Deviations**
+  - None for this follow-up. Existing deadlines remain unchanged. Review [the risk of longer access](docs/INSTALL.md#turn-recording-on-or-off-from-your-phone) before increasing the lifetime.
+
 ## Unreleased · watchdog setup
 
 - **Verified**
-  - English and Greek setup instructions, a clean Debian build and smoke test, private enrollment, startup from another directory and a local heartbeat. The final build passed with 128 Node tests, 102 browser tests and 7,740 bytes gzip.
+  - English and Greek setup instructions, a clean Debian build and smoke test, private enrollment, startup from another directory and a local heartbeat. This build passed with 128 Node tests, 102 browser tests and 7,740 bytes gzip.
 - **Not verified**
   - Native Windows 11 sign-in and removal, macOS login, live systemd startup and cross-machine delivery. PowerShell and Windows launcher checks used Linux and mocks.
 - **Deviations**
@@ -16,7 +26,7 @@
 - **Not verified**
   - Live phone delivery, hosted proxy behavior and physical screen readers.
 - **Deviations**
-  - The signed page extends CLI administration with on/off only. Switch links expire in 24 hours. An explicit send retries failed channels twice while the CLI is running.
+  - The signed page extends CLI administration with on/off only. Switch links expire in 24 hours by default. An explicit send retries failed channels twice while the CLI is running.
 
 ## Unreleased · time and check names
 
