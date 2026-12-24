@@ -257,3 +257,17 @@ test("watchdog notices link to the status page and a route that fails keeps the 
     "check failed 5",
   ]);
 });
+test("the status page links to the operator's accessibility statement only over https", async (t) => {
+  const { config } = await watch(t);
+  t.after(() => delete process.env.VIGLA_ACCESSIBILITY_URL);
+  const body = async () => (await fetch(config.endpoint + "/status")).text();
+  assert.doesNotMatch(await body(), /<footer>/);
+  process.env.VIGLA_ACCESSIBILITY_URL = "javascript:alert(1)";
+  assert.doesNotMatch(await body(), /<footer>/);
+  process.env.VIGLA_ACCESSIBILITY_URL = 'https://example.test/a?"><b>';
+  const html = await body();
+  assert.match(
+    html,
+    /<footer><p><a href="https:\/\/example\.test\/a\?%22%3E%3Cb%3E">/,
+  );
+});
