@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
 import { execFile } from "node:child_process";
-export type Notice = { title: string; message: string; click: string };
+// A notice without a link only informs. The watchdog sends those, because
+// its one address is the collector that has just stopped answering.
+export type Notice = { title: string; message: string; click?: string };
 export type Channels = Record<string, (n: Notice) => Promise<void>>;
 async function post(url: string, body: unknown, bark = false) {
   const u = new URL(url);
@@ -77,7 +79,7 @@ export function channels(
           device_key,
           title,
           body: message,
-          url: click,
+          ...(click ? { url: click } : {}),
           group: "Alektor",
           level: "active",
           id: randomUUID(),
@@ -92,8 +94,9 @@ export function channels(
         message,
         priority: 4,
         tags: ["bell"],
-        click,
-        actions: [{ action: "view", label: "Open", url: click }],
+        ...(click
+          ? { click, actions: [{ action: "view", label: "Open", url: click }] }
+          : {}),
       });
   const hook = env.VIGLA_WEBHOOK;
   if (hook) result.webhook = (n) => post(hook, n);
@@ -111,10 +114,12 @@ export function channels(
             "info",
             "--title",
             title,
-            "--url",
-            click,
+            ...(click ? ["--url", click] : []),
           ],
-          { timeout: 5000, windowsHide: true, maxBuffer: 16384 },
+          // Alektor returns only after its sound has played, which takes
+          // longer than five seconds on Windows. A shorter limit killed it
+          // after the alert had gone out and reported a failed delivery.
+          { timeout: 30000, windowsHide: true, maxBuffer: 16384 },
           (err) => (err ? reject(err) : resolve()),
         ),
       );
