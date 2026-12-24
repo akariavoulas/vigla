@@ -1,10 +1,14 @@
 import { Alerts } from "./alerts.js";
 import { esc } from "./page.js";
-import { watcher, type Store } from "./store.js";
+import { watcher, type Store, type SwitchAccess } from "./store.js";
 import { channels } from "../notify.js";
 
-// Render the signed instant, including the offset for a repeated hour at DST end.
-function validity(until: number, timeZone: string, el: boolean) {
+// Render both deadlines with the owner's time zone at each instant.
+function validity(
+  { until, days, cap }: SwitchAccess,
+  timeZone: string,
+  el: boolean,
+) {
   const local = new Intl.DateTimeFormat(el ? "el" : "en-US", {
     timeZone,
     timeZoneName: timeZone === "UTC" ? undefined : "shortOffset",
@@ -16,19 +20,36 @@ function validity(until: number, timeZone: string, el: boolean) {
     minute: "2-digit",
     second: "2-digit",
   });
+  const format = (at: number) => local.format(at) + " " + timeZone;
+  const interval =
+    days +
+    (el ? (days === 1 ? " ημέρα" : " ημέρες") : days === 1 ? " day" : " days");
+  const renewal =
+    until === cap
+      ? el
+        ? `Κανονικά ισχύει για ${interval} από την τελευταία επίσκεψη. Αυτή είναι η τελική προθεσμία και δεν παρατείνεται.`
+        : `Normally valid for ${interval} from your last visit. This is the final deadline. Opening the link again cannot extend it.`
+      : el
+        ? `Ο σύνδεσμος ανανεώνεται κάθε φορά που τον ανοίγεις. Ισχύει για ${interval} από την τελευταία επίσκεψη, το αργότερο έως ${format(cap)}.`
+        : `The link renews each time you open it. It stays valid for ${interval} from your last visit, up to ${format(cap)}.`;
   return {
+    renewal,
     label: el ? "Ο σύνδεσμος ισχύει έως" : "Link valid until",
-    date: local.format(until) + " " + timeZone,
+    date: format(until),
     revoke: el
       ? "Η εντολή vigla switch revoke ακυρώνει αμέσως όλους τους συνδέσμους του διακόπτη."
       : "Run vigla switch revoke to disable all switch links immediately.",
   };
 }
 
-export function switchPage(store: Store, nonce: string, until: number) {
+export function switchPage(store: Store, nonce: string, access: SwitchAccess) {
   const el = process.env.VIGLA_LANG === "el";
   const t = (en: string, greek: string) => (el ? greek : en);
-  const { label, date, revoke } = validity(until, store.ownerZone, el);
+  const { label, date, revoke, renewal } = validity(
+    access,
+    store.ownerZone,
+    el,
+  );
   const title = t("App recording", "Καταγραφή εφαρμογών");
   const apps = store.db
     .prepare("SELECT id,enabled FROM apps ORDER BY id")
@@ -72,7 +93,7 @@ export function switchPage(store: Store, nonce: string, until: number) {
       "Η καταγραφή σταματά στο επόμενο επιτυχές αίτημα. Η επανενεργοποίηση ισχύει για νέες συνεδρίες.",
     )}</p>
     ${items ? `<ul role="list">${items}</ul>` : `<p>${t("No apps yet.", "Δεν υπάρχουν ακόμη εφαρμογές.")}</p>`}
-    <p>${label} <time datetime="${new Date(until).toISOString()}">${esc(date)}</time>. ${revoke}</p>
+    <p>${label} <time datetime="${new Date(access.until).toISOString()}">${esc(date)}</time>. ${esc(renewal)} ${revoke}</p>
     <p>${t(
       "For quick access, add this page to your phone’s Home Screen.",
       "Για γρήγορη πρόσβαση, πρόσθεσε τη σελίδα στην αρχική οθόνη του κινητού σου.",
@@ -96,7 +117,8 @@ export function switchCommand(
     options.length &&
     (options.length !== 2 ||
       options[0] !== "--days" ||
-      !/^[1-9]\d{0,2}$/.test(options[1]))
+      !/^[1-9]\d{0,2}$/.test(options[1]) ||
+      Number(options[1]) > 365)
   )
     throw Error("Expected --days followed by a whole number from 1 to 365");
   const url = new URL(base);
@@ -109,22 +131,25 @@ export function switchCommand(
       ))
   )
     throw Error("Expected an HTTPS origin");
+  const routes = action === "send" ? channels(process.env) : undefined;
+  if (routes && !Object.keys(routes).length)
+    throw Error("No channels configured");
   const link = new URL(
     store.switchLink(options.length ? Number(options[1]) : undefined),
     base,
   );
-  if (action === "link") return console.log(link.href);
+  if (!routes) return console.log(link.href);
   const el = process.env.VIGLA_LANG === "el";
-  const { label, date, revoke } = validity(
-    Number(link.searchParams.get("expires")),
+  const access = store.authorizeSwitch(link);
+  if (!access) throw Error("Switch link no longer valid");
+  const { label, date, revoke, renewal } = validity(
+    access,
     store.ownerZone,
     el,
   );
-  return new Alerts(store, channels(process.env)).sendSwitch({
+  return new Alerts(store, routes).sendSwitch({
     title: el ? "Vigla · Καταγραφή εφαρμογών" : "Vigla · App recording",
-    message: el
-      ? `Άνοιξε τον ιδιωτικό σύνδεσμο για ενεργοποίηση ή απενεργοποίηση. ${label} ${date}. ${revoke}`
-      : `Open this private link to turn recording on or off. ${label} ${date}. ${revoke}`,
+    message: `${label} ${date}. ${renewal} ${revoke}`,
     click: link.href,
   });
 }

@@ -69,23 +69,31 @@ Use an ID from status. Links allow reading and changing just that issue for 24 h
 
 Set `VIGLA_LANG=el` for the Greek switch, or leave it unset for English. Recreate the collector after changing its environment. Verify that **every** configured destination, including webhooks and local Alektor, is private and trusted to control **all** apps. Use HTTPS and keep query strings out of proxy logs.
 
-For a shortcut that lasts 180 days, send the link directly to your phone.
+Send the link directly to your phone. This example allows up to 180 days between visits.
 
 ```sh
 docker compose exec collector vigla switch send --days 180
 ```
 
-Open the notification in your phone’s browser. Choose **Add to Home Screen** from the Share or browser menu. Tap the shortcut to see all apps, then tap the button beside one app to change its state. Opening or previewing the page changes nothing. Leave the watchdog on to keep the collector checks working.
+Open the notification in your phone’s browser. Choose **Add to Home Screen** from the Share or browser menu. Tap the shortcut to see all apps, then tap the button beside one app to change its state. Leave the watchdog on to keep the collector checks working.
 
-Both `vigla switch send` and `vigla switch link` accept an optional `--days N` with a whole number from 1 through 365. The default is **1 day**. Each day lasts 24 hours from issuance. The notification and page show the expiry date and time in the owner’s `VIGLA_TZ` (default UTC). Using the shortcut does not extend the expiry. Reserve `switch link` for private automation because it prints the URL to standard output. Keep that output out of screens, logs and chat.
+**When to open it.** Both `vigla switch send` and `vigla switch link` accept `--days N` from 1 through 365 whole days. The default is **1 day**. Each day is 24 hours. Open the link before the deadline in the notification. Every successful page load or button submission starts a fresh interval on the same URL. Opening the page alone never changes recording. The page shows the current deadline and the final limit in the owner’s `VIGLA_TZ` (default UTC). A shortcut that just brings an old tab to the front needs a refresh to reach the server.
 
-**Choose the shortest useful lifetime.** The signed URL is a bearer capability. Anyone holding it can see app names and recording states and turn recording on or off for any app until the link expires or is revoked. It cannot read recorded data, incidents or alert history. A longer lifetime also gives anyone who obtains the URL more time to interrupt monitoring. Protect the phone and its synced shortcuts. If a device is lost or the URL is shared, revoke all switch links immediately on the collector.
+For example, open a new 180-day link on day 170 and it works until day 350. Open it again on day 340 and the deadline moves to day 520. An unused link stops working on day 180. The signed `expires` in the URL stays fixed at the first deadline. Use the date on the page after opening it.
+
+**Final limit.** Set `VIGLA_SWITCH_MAX_DAYS` to a positive whole number of days from creation on both the collector and CLI. The default is **1095 days**. An invalid setting logs a warning and falls back to 1095. A shorter limit can cut an interval short. Increasing the limit later applies to new links only. Once a link expires, it returns 404. Send a new one and replace the shortcut.
+
+**Upgrading an existing shortcut.** Keep the same URL and data volume. Open it before the original signed deadline. The old format recorded only that deadline, so the exact issue date and original duration are unavailable. Vigla uses the time left when the database first upgrades, rounded up to whole days, for future renewals. A 180-day link upgraded during its first 24 hours keeps a 180-day interval. After ten full days it gets 170 days. This avoids silently making a short link last longer between visits. For safety, the final limit counts from the earliest possible issue date, 365 days before the signed deadline. That can end older links early, even before the first deadline if the limit is below 365 days. Check the dates on the page. To choose a different interval, revoke and send a fresh link.
+
+**Choose the shortest useful interval.** This URL is a bearer capability. Anyone holding it can see app names and recording states, turn recording on or off for any app, and keep the link alive by opening it until the final limit or revocation. Even a notification preview that fetches the page can renew it. The link cannot read recorded data, incidents or alert history. Protect the phone, synced shortcuts and all alert destinations. Reserve `switch link` for private automation because it prints the URL to standard output. Keep it out of screens, logs and chat. The collector stores a SHA-256 digest and timing information for each link. It never saves the URL or signature in the switch table.
+
+If a device is lost or the URL is shared, revoke all switch links immediately on the collector.
 
 ```sh
 docker compose exec collector vigla switch revoke
 ```
 
-Revocation also blocks changes from already open pages. It leaves incident links and current app states unchanged. Review those states, then send a new link and replace the old shortcut. Deleting a shortcut alone does not revoke the link.
+Revocation clears the link table and blocks changes from already open pages. It leaves incident links and current app states unchanged. Review those states, then send a new link and replace the old shortcut. Deleting a shortcut alone does not revoke the link.
 
 ### Storage and local operation
 

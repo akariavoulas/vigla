@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased · switch renewal
+
+- **Verified**
+  - Successful visits and button submissions renew the same signed shortcut. The English and Greek page and notification show the current deadline, renewal interval and final limit in the owner’s zone. `VIGLA_SWITCH_MAX_DAYS` defaults to 1095 days from creation. Revocation clears all switch records immediately.
+  - The build passed with 139 Node tests, 117 browser tests and 7,740 bytes gzip. Tests covered an unused 180-day URL, renewal across days 170 and 340, the absolute limit, revocation after renewal and storage of only the link digest and timing information. A disposable database and URL from `f63a061` survived upgrade and restart.
+- **Not verified**
+  - The owner's saved link, real phone notifications, production migration and years of elapsed time.
+- **Deviations**
+  - Older URLs signed only the first deadline. They renew for the days remaining at upgrade, rounded up. Their safety limit counts from the earliest possible issue date. [Review the migration and risks](docs/INSTALL.md#turn-recording-on-or-off-from-your-phone). Anyone holding a link can keep renewing it up to that limit unless it is revoked.
+
 ## Unreleased · switch link lifetime
 
 - **Verified**
@@ -8,7 +18,7 @@
 - **Not verified**
   - Physical phone delivery, Home Screen installation and real-time operation for months.
 - **Deviations**
-  - None for this follow-up. Existing deadlines remain unchanged. Review [the risk of longer access](docs/INSTALL.md#turn-recording-on-or-off-from-your-phone) before increasing the lifetime.
+  - This earlier change kept the first deadline fixed. Renewal now applies after a successful visit. Review [the risk of longer access](docs/INSTALL.md#turn-recording-on-or-off-from-your-phone) before increasing the lifetime.
 
 ## Unreleased · watchdog setup
 

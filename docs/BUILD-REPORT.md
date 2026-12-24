@@ -2,6 +2,8 @@
 
 ## Verified
 
+- **Switch renewal** — 139 Node tests passed, 0 failed, 0 skipped. Playwright printed 117 passed, 39 per engine, including mobile axe in English and Greek. Browser script 7,740 bytes gzip of 8,192. Tested the same saved URL across restarts, the first and rolling deadlines, absolute limits, immediate revocation, SQLite contents and fake notifications. Upgraded a disposable database and link made with the previous store from `f63a061`.
+
 - **Configurable switch lifetime** — 130 Node tests passed, 0 failed, 0 skipped. Playwright printed 102 passed, 34 per engine. Browser script 7,740 bytes gzip. Checked both CLI commands, expiry across a local date boundary, immediate revocation, English and Greek notifications via local fakes, mobile expiry and Home Screen text, and axe checks.
 
 - **Watchdog installation** — 128 Node tests passed, 0 failed, 0 skipped. Playwright printed 102 passed, 34 per engine. Browser script 7,740 bytes gzip. A clean tracked-file export built on Debian, passed the local first-alert smoke test and ran the six watchdog tests. Starting the executable shell script from another directory produced a heartbeat and a canary event. Verified private file permissions and refusal to overwrite.
@@ -11,6 +13,8 @@
 - **Time and check names** — 121 Node tests passed, 0 failed, 0 skipped. Playwright printed 96 passed, 32 per engine. Browser script 7,740 bytes gzip of 8,192. Tested SQLite upgrade and reopen, CLI defaults and rejection, bilingual alerts across the Athens DST jump, redaction on both passes, HTML escaping, nonce enforcement, scripts off and on, and incident axe checks.
 
 ## Not verified
+
+- No access to the owner's phone, saved link, database or production configuration. The renewal tests used generated keys, local services and simulated time. No physical shortcut launch, live push delivery, production migration, Docker deployment or multi-year run.
 
 - Actual Home Screen installation and persistence on iOS or Android, physical notifications and elapsed months. Tests used a mock clock, local receivers and Linux browsers.
 
@@ -22,7 +26,10 @@
 
 ## Deviations
 
-- No new deviation from the follow-up request. Longer lifetimes require explicit opt-in. The switch lists app identifiers and states, so the guide distinguishes that visible information from recorded data, which the link cannot read.
+- **Legacy link timing** — the previous URL signed only its first deadline and generation. No record identifies its creation time or original number of days. After the first successful visit, an old link may therefore have a shorter interval and an earlier final limit than a new link. The migration preserves the signed first deadline subject to the safety limit. A limit below 365 days can cut even the first interval short.
+- The renewal follow-up uses the requested `codex/switch-renew` from `main` at `f63a061`. No merge or release.
+
+- The earlier configurable lifetime change required explicit opt-in for longer lifetimes. The switch lists app identifiers and states, so the guide distinguishes that visible information from recorded data, which the link cannot read.
 
 - No additional change to the watchdog protocol. Windows startup now uses a per-user shortcut and Windows Script Host with JScript because VBScript is optional. A policy that disables Windows Script Host prevents this startup method.
 
@@ -33,7 +40,10 @@
 
 ## Decisions
 
-- Count each day as 24 elapsed hours from issuance. The signed deadline stays fixed across DST changes and repeated visits. Show that instant in the owner’s validated `VIGLA_TZ` (UTC by default), with an offset for the repeated hour. Keep the existing signature format so previous links keep their original deadlines. Longer validity increases the time a lost URL could be used.
+- A new link signs its original deadline, whole 24-hour interval and random identifier under a separate versioned switch purpose. The ID keeps two links issued at the same instant independent. The switch table contains a SHA-256 hash of the signed relative URL, creation and last-use times, days and a final deadline. The server prunes expired rows at startup and daily. A lower maximum tightens existing deadlines. Raising it later cannot revive expired links.
+- A successful GET updates only link activity. A successful POST updates the app and activity together. The transaction checks the generation and deadline after acquiring the write lock, including for a form already in flight. Revocation increments the generation and clears the table together. Failed requests, rate limits and delivery retries cannot extend access.
+- For older links, round the time remaining **at database upgrade** up to whole days. This bounds the interval by the original whole-day lifetime without guessing that every old URL was issued for 180 days. Freeze that reference time across restarts. Apply the absolute maximum from the earliest possible issue time, 365 days before the signed deadline. A 180-day link upgraded in its first 24 hours keeps a 180-day interval, with the default final limit 910 days after actual issuance. The guide explains this conservative choice and the risk that anyone holding the link can renew access.
+- **Earlier fixed lifetime, superseded by renewal.** Count each day as 24 elapsed hours from issuance. The signed deadline stays fixed across DST changes and repeated visits. Show that instant in the owner’s validated `VIGLA_TZ` (UTC by default), with an offset for the repeated hour. Keep the existing signature format so previous links keep their original deadlines. Longer validity increases the time a lost URL could be used.
 
 - Resolve the checkout from each launcher's location to find the enrollment file at the root. Keep credentials out of launch arguments and service definitions. Windows `-Remove` deletes the startup entries only, preserving the enrollment. Verify that the heartbeat advances because enrollment alone creates the first row.
 
@@ -75,6 +85,13 @@ export HOME="$PWD/.runtime/home" TMPDIR="$PWD/.runtime/tmp" PLAYWRIGHT_SKIP_VALI
 - Added `--days N` to `vigla switch send` and `vigla switch link`. Both accept 1 through 365, defaulting to 1. The notification and page give the local expiry and immediate revocation command. The page also explains the Home Screen shortcut in both languages.
 - Before implementation, `npm install`, `npm run build` and `node --test tests/switch.test.mjs` yielded 3 passed and 4 failed. After implementation the focused suite printed 7 passed, 0 failed. With a mocked clock a 180-day link allowed GET and POST on day 100, expired at the exact deadline and returned 404 for both methods on day 181. A separate CLI process revoked a 365-day link, including a form authorized before revocation. Both commands rejected 0, 366, 1.5 and x. Missing, duplicate and unsupported flags were also tested.
 - Full run with `npm install`, `npm run build`, `npm test`, `npm run e2e` and `npm run size` passed. Node printed 130 passed, 0 failed, 0 skipped. Playwright printed 102 passed in 1.3m. Size was 7,740 bytes gzip against the 8,192-byte limit.
+
+### 5. Switch renewal
+
+- `npm run build && node --test tests/switch.test.mjs` first printed 4 passed and 9 failed against the earlier implementation. The first implementation printed 12 passed and 1 failed. A send without channels created an unused row. Checking destinations before issuance fixed it. The next run printed 13 passed and 0 failed. With the migration, stricter-limit and post-renewal CLI tests added, the focused suite printed 16 passed, 0 failed, 0 skipped.
+- `node .runtime/legacy-renew.mjs` ran a temporary local harness. It bundled `git show f63a061:apps/collector/store.ts` with esbuild, generated a generation-2 URL and database, upgraded eight hours after issuance and reused the same 180-day URL on days 170 and 340 across a restart. The app retained its state and revocation immediately rejected the link. No owner data was used.
+- Mock-clock tests checked GET on day 170, POST on day 340 and expiry exactly on day 520. An unused link failed on day 181. Links opened every 100 days stopped at the 1095-day default and a 245-day limit. A 50-day limit cut short the first interval. Raising the maximum did not reopen expired links. The tests compared every stored field and searched the SQLite files for the URL, signature and signing key.
+- `npm install` warned about esbuild's install script. `npm run build` succeeded. `npm test` printed 139 passed, 0 failed, 0 skipped. `npm run e2e` printed 117 passed in 1.1m. The earlier local browser environment and sandbox exception were used for all three engines. `npm run size` printed 7,740 bytes gzip. `npx prettier --check apps/collector/{index,store,switch}.ts tests/switch.test.mjs e2e/demo.spec.mjs` and `git diff --check` passed.
 
 ---
 

@@ -608,9 +608,18 @@ test("switch resists stored script and attribute injection and passes mobile axe
       if (lang === "en") delete process.env.VIGLA_LANG;
       else process.env.VIGLA_LANG = lang;
       const link = new URL(s.switchLink(180), config.options.endpoint);
+      const before = Date.now();
       await p.goto(link.href);
       await expect(p.locator("html")).toHaveAttribute("lang", lang);
-      const until = new Date(Number(link.searchParams.get("expires")));
+      const until = new Date(await p.locator("time").getAttribute("datetime"));
+      const opened = until.getTime() - 180 * 86400000;
+      expect(opened).toBeGreaterThanOrEqual(before);
+      expect(opened).toBeLessThanOrEqual(Date.now());
+      await expect(p.locator("main")).toContainText(
+        lang === "el"
+          ? /ανανεώνεται κάθε φορά.*180 ημέρες/
+          : /renews each time you open it.*180 days/,
+      );
       const date = new Intl.DateTimeFormat(lang, {
         day: "numeric",
         month: "short",
