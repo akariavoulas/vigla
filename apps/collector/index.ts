@@ -1,3 +1,6 @@
+import { randomBytes } from "node:crypto";
+import { page } from "./page.js";
+export { explain } from "./explain.js";
 import { Alerts } from "./alerts.js";
 import { channels, type Channels } from "../notify.js";
 export { Alerts, channels };
@@ -54,6 +57,34 @@ export function collector(
     };
     const url = new URL(req.url || "/", "http://localhost");
     const p = url.pathname;
+    const match = p.match(/^\/i\/([a-f0-9-]{36})(?:\/(mute|resolve))?$/);
+    if (match) {
+      const [, id, action] = match;
+      if (!store.authorized(id, url)) return send(403);
+      const issue = store.issue(id);
+      if (!issue) return send(404);
+      const nonce = randomBytes(16).toString("base64");
+      res.setHeader("Referrer-Policy", "no-referrer");
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader(
+        "Content-Security-Policy",
+        `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
+      );
+      if (action && req.method === "POST") {
+        store.change(id, action === "mute" ? "muted" : "resolved");
+        res.writeHead(303, { Location: "/i/" + id + url.search });
+        res.end();
+        return;
+      }
+      if (action || req.method !== "GET") return send(405);
+      const html = page(store, issue, url.search, nonce);
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(html);
+      return;
+    }
     if (req.method === "GET" && p === "/health") return send(200, { ok: true });
     if (
       req.method !== "POST" ||

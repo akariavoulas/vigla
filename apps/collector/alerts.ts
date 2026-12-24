@@ -1,3 +1,4 @@
+import { summary } from "./page.js";
 import type { Store, Issue } from "./store.js";
 import type { Channels, Notice } from "../notify.js";
 type Signal = { id: number; issue: string; reason: string; at: number };
@@ -23,48 +24,8 @@ export class Alerts {
  CREATE INDEX IF NOT EXISTS pending ON signals(processed);`);
   }
   notice(i: Issue, reason: string): Notice {
-    const el =
-      this.s.db.prepare("SELECT lang FROM apps WHERE id=?").get(i.app)?.lang ===
-      "el";
-    const text =
-      reason === "quiet"
-        ? el
-          ? "Η εφαρμογή σίγησε"
-          : "The app went quiet"
-        : reason === "back"
-          ? el
-            ? "Η εφαρμογή επέστρεψε"
-            : "The app is back"
-          : reason.startsWith("summary")
-            ? (el ? "Άλλα προβλήματα σε αναμονή " : "More problems waiting ") +
-              reason.slice(7)
-            : reason === "again"
-              ? el
-                ? "Χάλασε ξανά"
-                : "It broke again"
-              : el
-                ? "Παρουσιάστηκε πρόβλημα"
-                : "Something failed";
-    const event = this.s.latest(i.id);
-    const message = event?.error.message || "";
-    const cause = /null|undefined/i.test(message)
-      ? "Missing value"
-      : /timeout/i.test(message)
-        ? "Timed out"
-        : /server 5/i.test(message)
-          ? "Server failed"
-          : event?.type === "resource"
-            ? "File missing"
-            : event?.type === "check"
-              ? "Check failed"
-              : "Unknown";
-    return {
-      title: i.app + " · " + text,
-      message: el
-        ? "Άγνωστη αιτία. Μένει σε σένα: Έλεγξε το συμβάν."
-        : cause + ". Your move: Review the incident.",
-      click: this.base + this.s.link(i.id),
-    };
+    const { title, message } = summary(this.s, i, reason);
+    return { title, message, click: this.base + this.s.link(i.id) };
   }
   private dispatch() {
     const db = this.s.db,

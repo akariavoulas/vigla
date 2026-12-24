@@ -1,6 +1,7 @@
 # Vigla v1 build report
 
 ## Verified
+- M7 bilingual matching for 27 rules, signed forms, expiry, escaping and axe WCAG A and AA checks at 360 px.
 - M6 Linux Node 26 T8 crash, rejection and handled exception subprocess comparisons, T9 heartbeat stop and restart, T12 Node and hostile inputs.
 - M5 Linux Chromium 156, Firefox 162.0.1 and WebKit 27.2. T1–T7, T12 browser and extra XHR and storm checks.
 - M4 fake ntfy, Bark and webhook bodies, delivery attempts, backoff, thresholds and summary.
@@ -21,6 +22,7 @@
 - The recorder can prevent its own logs but cannot suppress native browser diagnostics for blocked requests. T4 dispatches captured ErrorEvents for 10,000 actual throws to avoid overwhelming the test runner with console traffic.
 
 ## Decisions
+- Use observed values across retained events for browser, OS, release, page and session facts. Issue timestamps use collector time. Only authenticated, unexpired issue links can read or mutate a single issue.
 - Use uncaughtExceptionMonitor and an unreferenced child carrying only a scrubbed packet on fatal exit. It expires after 2.5 seconds, without keeping the host running. Beat expiry uses collector time, two intervals and 60 s grace.
 - Use a 3 s local page-load ceiling. Check counters, forms, uncaught errors and unexpected console messages, excluding native network or CSP diagnostics. Inspect bounded structures, not process RSS. On hide use beacon only for cross-origin pages explicitly declaring no-referrer, otherwise credentialless keepalive fetch.
 - Use Alektor info payloads including actions and Bark UUID. Count a fan-out as one alert. Queue one overflow summary for the next available hourly slot, preserving the six-alert ceiling.
@@ -62,3 +64,7 @@ Browser setup for all subsequent runs used `npx playwright install firefox webki
 ### M6 — Observe Node failures and detect missing heartbeats
 
 `npm run build`, `npm test` 36 passed, 0 failed, `npm run size` 5900 B, `npm run e2e` 45 passed. Node crash delivery, opt-in disk queue and heartbeat checks with accelerated collector clock. Cross-platform delivery and disk recovery not yet verified.
+
+### M7 — Explain incidents in two languages and protect incident pages
+
+`npm run build`, `npm test` 65 passed, 0 failed. `npm run size` 5900 B. `npm run e2e` 48 passed. After restricting CSS with a nonce, repeated unit/size unchanged and `npm run e2e -- -g "incident mobile"` 3 passed. Axe is injected with CSP bypass in the scan, escaping and response policy are separately asserted. This is not manual WCAG certification.

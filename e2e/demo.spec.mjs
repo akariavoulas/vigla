@@ -361,3 +361,37 @@ test("XHR, navigation, console and click metadata without text or query", async 
   });
   expect(sent.join("")).not.toMatch(/sensitive|private|fixture diagnostic/);
 });
+test("incident mobile layout, localization and WCAG A/AA axe scan", async ({
+  browser,
+}) => {
+  const { default: axe } = await import("axe-core");
+  const { event } = await import("../tests/helpers.mjs");
+  const ctx = await browser.newContext({
+    bypassCSP: true,
+    viewport: { width: 360, height: 780 },
+  });
+  const p = await ctx.newPage();
+  const e = event();
+  e.context.path = "/<script>window.injected=true</script>";
+  s.ingest(s.app(config.options.key), [e]);
+  const link = config.options.endpoint + s.link(rows("issues")[0].id);
+  for (const lang of ["en", "el"]) {
+    s.db.prepare("UPDATE apps SET lang=?").run(lang);
+    await p.goto(link);
+    await expect(p.locator("html")).toHaveAttribute("lang", lang);
+    expect(await p.evaluate(() => window.injected)).toBeUndefined();
+    expect(
+      await p.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(360);
+    await p.addScriptTag({ content: axe.source });
+    const violations = await p.evaluate(async () =>
+      (
+        await axe.run({ runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] })
+      ).violations.map((v) => v.id),
+    );
+    expect(violations).toEqual([]);
+  }
+  await p.getByRole("button", { name: "Το διόρθωσα" }).click();
+  await expect(p.locator("strong")).toHaveText("Διορθώθηκε");
+  await ctx.close();
+});
