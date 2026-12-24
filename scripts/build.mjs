@@ -21,3 +21,14 @@ for (const dir of [
     outdir: dir + "/dist",
   });
 }
+for(const TEST of [false,true]) await build({
+ entryPoints:['packages/browser/index.ts'],bundle:true,format:'iife',globalName:'Vigla',minify:true,target:'es2020',
+ define:{TEST:String(TEST)},outfile:'packages/browser/dist/'+(TEST?'test':'recorder')+'.js'
+})
+// Bundle local type dependencies alongside each standalone recorder.
+import {readFileSync,writeFileSync} from 'node:fs'
+for(const dir of ['packages/browser','packages/node']){
+ const d=dir+'/dist/'
+ for(const file of ['index.d.ts','session.d.ts']) cpSync('dist/packages/core/'+file,d+'core/'+file)
+ for(const file of ['index.d.ts'])writeFileSync(d+file,readFileSync(d+file,'utf8').replaceAll('../core/','./core/'))
+}

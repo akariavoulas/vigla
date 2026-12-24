@@ -7,7 +7,7 @@ const executablePath =
     : undefined;
 export default {
   testDir: "e2e",
-  workers: 1,
+  workers: 3,
   reporter: "list",
   projects: ["chromium", "firefox", "webkit"].map((browserName) => ({
     name: browserName,

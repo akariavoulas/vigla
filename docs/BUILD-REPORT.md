@@ -1,6 +1,7 @@
 # Vigla v1 build report
 
 ## Verified
+- M5 Linux Chromium 156, Firefox 162.0.1 and WebKit 27.2. T1–T7, T12 browser and extra XHR and storm checks.
 - M4 fake ntfy, Bark and webhook bodies, delivery attempts, backoff, thresholds and summary.
 - M3 issue lifecycle, duplicate event IDs and release grouping.
 - M2 hostile requests, disk scan, retention, permissions and both rate gates.
@@ -9,14 +10,16 @@
 - M0 install, strict compilation, empty runners and gzip gate in the provisioned checkout.
 
 ## Not verified
+- Physical phones, previous browser versions, installed Alektor and third-party services. The tests deliberately use local HTTP doubles.
 
 - Independent reviewer and coordinator checks remain outstanding.
 
 ## Deviations
 
-- None at scaffold stage.
+- The recorder can prevent its own logs but cannot suppress native browser diagnostics for blocked requests. T4 dispatches captured ErrorEvents for 10,000 actual throws to avoid overwhelming the test runner with console traffic.
 
 ## Decisions
+- Use a 3 s local page-load ceiling. Check counters, forms, uncaught errors and unexpected console messages, excluding native network or CSP diagnostics. Inspect bounded structures, not process RSS. On hide use beacon only for cross-origin pages explicitly declaring no-referrer, otherwise credentialless keepalive fetch.
 - Use Alektor info payloads including actions and Bark UUID. Count a fan-out as one alert. Queue one overflow summary for the next available hourly slot, preserving the six-alert ceiling.
 - Built-in node:sqlite works on 26 without native addon builds. Use a single WAL writer and bound requests. Keys select the platform, origins must match exactly. Restrict messages to diagnostic words because scrubbing cannot recognize arbitrary names.
 
@@ -46,3 +49,9 @@ Suite 26 passed, 0 failed. Empty Playwright, 20 B placeholder. Transactional gro
 ### M4 — Deliver alerts through phone, command and webhook channels
 
 Suite 29 passed, 0 failed. Empty Playwright, 20 B placeholder. Inspected `akariavoulas/alektor/bin/alerts.cjs` via GitHub. Added persistent delivery jobs, six attempts per channel, test command and no-shell local invocation. No live phones or installed Alektor exercised. Plain explanations follow in M7.
+
+### M5 — Isolate browser capture and test the demo under failure
+
+Suite 29 passed, 0 failed. Playwright 45 passed, gzip 5900 B. First browser run 37 passed, 2 failed on T2. Reschedule if jitter wakes a timer early, wait for the observed retry and test a separate unique storm. Added demo classifications for T1, full catalogue due M7. Both test and production bundles exercised. Rebuilt and repeated unit and size checks after packaging declarations.
+
+Browser setup for all subsequent runs used `npx playwright install firefox webkit` plus system Chromium. No sudo here. Unpacked missing Debian libraries locally in ignored .runtime from the signed trixie index (sqv and SHA256 checked), linked .so files into WebKit WPE sys/lib since its wrapper resets the library path. Set `export LD_LIBRARY_PATH="$PWD/.runtime/libs/usr/lib/x86_64-linux-gnu" PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1` because ldconfig cannot see the user-local files. Ran `HOME="$PWD/.runtime" TMPDIR="$PWD/.runtime" npm run e2e` with the execution sandbox exception for Firefox (read-only /proc/self/uid_map). On a regular host use Playwright install with dependencies. No browser security sandbox disabled by the tests.

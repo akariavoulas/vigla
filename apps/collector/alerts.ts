@@ -36,11 +36,24 @@ export class Alerts {
         : el
           ? "Παρουσιάστηκε πρόβλημα"
           : "Something failed";
+    const event = this.s.latest(i.id);
+    const message = event?.error.message || "";
+    const cause = /null|undefined/i.test(message)
+      ? "Missing value"
+      : /timeout/i.test(message)
+        ? "Timed out"
+        : /server 5/i.test(message)
+          ? "Server failed"
+          : event?.type === "resource"
+            ? "File missing"
+            : event?.type === "check"
+              ? "Check failed"
+              : "Unknown";
     return {
       title: i.app + " · " + text,
       message: el
         ? "Άγνωστη αιτία. Μένει σε σένα: Έλεγξε το συμβάν."
-        : "Unknown cause. Your move: Review the incident.",
+        : cause + ". Your move: Review the incident.",
       click: this.base + this.s.link(i.id),
     };
   }
