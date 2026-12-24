@@ -1,0 +1,28 @@
+services:
+  collector:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${VIGLA_PORT:-3000}:3000"
+    environment:
+      - VIGLA_URL
+      - VIGLA_WEBHOOK
+      - VIGLA_PHONE
+      - VIGLA_SERVER
+      - VIGLA_TOPIC
+      - VIGLA_BARK_SERVER
+      - VIGLA_BARK_KEY
+      - ALEKTOR_PHONE
+      - ALEKTOR_SERVER
+      - ALEKTOR_TOPIC
+      - ALEKTOR_BARK_SERVER
+      - ALEKTOR_BARK_KEY
+      - VIGLA_EVENT_DAYS
+      - VIGLA_ISSUE_DAYS
+    volumes:
+      - events:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  events:

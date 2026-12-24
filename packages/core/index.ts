@@ -58,21 +58,27 @@ export interface EventV1 {
   interval?: number;
 }
 export function scrub(input: string) {
-  return input
-    .slice(0, 2048)
-    .replace(/[?#][^\s]*/g, "")
-    .replace(/((?:\/home\/|\/Users\/|\\Users\\))[^/\\\s]+/gi, "$1~")
-    .replace(/(https?:\/\/)[^/\s@]+@/gi, "$1")
-    .replace(/bearer\s+\S+|eyJ[\w-]*\.[\w-]+\.[\w-]+/gi, "~")
-    .replace(/[^\s/@]+@[^\s/]*|[\w.-]*@/g, "~")
-    .replace(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}/gi, "~")
-    .replace(
-      /(?:\d{1,3}\.){3}\d{1,3}|(?:[\da-f]{0,4}:){2,7}[\da-f]{0,4}/gi,
-      "~",
-    )
-    .replace(/\b[\da-f]{16,}|[A-Za-z0-9_+/-]{24,}={0,2}/gi, "~")
-    .replace(/\+?\d(?:[ ().-]{0,3}\d){6,}/g, "~")
-    .replace(/[^ -~]+/g, "~");
+  return (
+    input
+      .slice(0, 2048)
+      .replace(/[?#][^\s]*/g, "")
+      .replace(/((?:\/home\/|\/Users\/|\\Users\\))[^/\\]+/gi, "$1~")
+      .replace(/(https?:\/\/)[^/\s@]+@/gi, "$1")
+      .replace(/bearer\s+\S+|eyJ[\w-]*\.[\w-]+\.[\w-]+/gi, "~")
+      // Scan each path segment once. Unanchored searches for a missing @
+      // or percent escape previously rescanned every suffix of a long token.
+      .replace(/[^/\\\s]+/g, (part) =>
+        /@|%[a-f\d]{2}/i.test(part) ? "~" : part,
+      )
+      .replace(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}/gi, "~")
+      .replace(
+        /(?:\d{1,3}\.){3}\d{1,3}|(?:[\da-f]{0,4}:){2,7}[\da-f]{0,4}/gi,
+        "~",
+      )
+      .replace(/\b[\da-f]{16,}|[A-Za-z0-9_+/-]{24,}={0,2}/gi, "~")
+      .replace(/\+?\d(?:[ ().-]{0,3}\d){6,}/g, "~")
+      .replace(/[^ -~]+/g, "~")
+  );
 }
 // Keep diagnostic terms only. Arbitrary prose may itself be personal data.
 const terms =
@@ -117,6 +123,17 @@ export function clean(e: EventV1): EventV1 {
         .map((f) => ({ ...f, file: path(f.file), fn: label(f.fn, 100) })),
     },
     breadcrumbs: e.breadcrumbs.slice(-30).map((b) => {
+      // A token or account number may be split over several metadata fields.
+      const joined = [
+        b.msg,
+        b.data.tag,
+        b.data.id,
+        b.data.role,
+        b.data.name,
+      ].join("");
+      if (/bearer|@|[0-9]{7}/i.test(joined))
+        return { ts: b.ts, cat: b.cat, msg: "~", data: {} };
+
       const data: Crumb["data"] = {};
       for (const [k, v] of Object.entries(b.data)) {
         if (k === "path") data.path = path(v).slice(0, 200);

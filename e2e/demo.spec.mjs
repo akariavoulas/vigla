@@ -74,6 +74,7 @@ test.afterEach(async () => {
   for (const server of [site, receiver, phone]) {
     server.closeAllConnections();
     if (server.listening) await new Promise((r) => server.close(r));
+    await server.drain?.()
   }
   s.db.close();
   rmSync(dir, { recursive: true, force: true });
@@ -417,4 +418,84 @@ test("minified demo maps back to the real source in both phone alerts", async ({
   expect(frame.file).toBe("index.ts");
   expect(frame.line).toBeGreaterThan(1);
   for (const n of seen) expect(n.message || n.body).toContain("index.ts");
+});
+test("opt-in IndexedDB replays without persisting the session identifier", async ({
+  page,
+}) => {
+  config.options.persist = true;
+  await page.route("**/api/v1/**", (r) => r.abort());
+  await load(page);
+  await page.click("#check");
+  await expect.poll(() => sent.length).toBeGreaterThan(0);
+  const prev = JSON.parse(sent[0]).events[0];
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (key) =>
+          new Promise((resolve) => {
+            const op = indexedDB.open("vigla-" + key);
+            op.onsuccess = () => {
+              const db = op.result;
+              if (!db.objectStoreNames.length) {
+                db.close();
+                resolve(null);
+                return;
+              }
+              const q = db.transaction("events").objectStore("events").get(1);
+              q.onsuccess = () => {
+                db.close();
+                resolve(q.result?.[0]?.context.session);
+              };
+            };
+          }),
+        config.options.key,
+      ),
+    )
+    .toBe("");
+  await page.unroute("**/api/v1/**");
+  await page.reload();
+  await expect.poll(() => rows("events").length).toBe(1);
+  const after = JSON.parse(rows("events")[0].body);
+  expect(after.event_id).toBe(prev.event_id);
+  expect(after.context.session).not.toBe(prev.context.session);
+});
+test("unavailable APIs and bad input preserve behavior", async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "ReadableStream", { value: undefined }),
+  );
+  await load(page);
+  await page.evaluate(() => {
+    Vigla.init(null);
+    Vigla.init(
+      new Proxy(
+        {},
+        {
+          get() {
+            throw Error();
+          },
+        },
+      ),
+    );
+    Vigla.check("unavailable", () => false);
+  });
+  await host(page);
+  expect(sent).toHaveLength(0);
+});
+test("fetch failure reaches the host and recorder with no recursive delivery", async ({
+  page,
+}) => {
+  await page.route("**/offline*", (r) => r.abort());
+  await load(page);
+  expect(
+    await page.evaluate(() =>
+      fetch("/offline?q=hidden").then(
+        () => false,
+        (err) => err instanceof TypeError,
+      ),
+    ),
+  ).toBe(true);
+  await expect.poll(() => rows("events").length).toBe(1);
+  expect(JSON.parse(rows("events")[0].body).type).toBe("http");
+  expect(sent.join("")).not.toContain("hidden");
+  await host(page);
 });

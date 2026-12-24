@@ -17,6 +17,7 @@ for (const dir of [
     entryPoints: [dir + "/index.ts"],
     platform,
     format: "esm",
+    define: { TEST: "false" },
     bundle: true,
     outdir: dir + "/dist",
   });

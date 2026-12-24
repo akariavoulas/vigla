@@ -82,3 +82,21 @@ test("strict nested shape and UTF-8 size budget", () => {
   assert.ok(!valid(e));
   assert.ok(valid(fit(e)));
 });
+test("encoded email, spaced home folders and split bearer fields are removed", () => {
+  const e = event();
+  e.context.path = "/user/personal%40example.invalid";
+  e.breadcrumbs = [
+    { ts: 1, cat: "click", msg: "Bearer", data: { name: "private" } },
+  ];
+  e.error.frames[0].file = "C:\\Users\\Synthetic Person\\file.js";
+  assert.doesNotMatch(
+    JSON.stringify(clean(e)),
+    /personal|example.invalid|private|Synthetic|Person/,
+  );
+});
+test("a second of maximum-length unbroken fields stays inside 250 ms", () => {
+  const field = "A".repeat(2048);
+  const started = performance.now();
+  for (let n = 0; n < 60; n++) assert.equal(scrub(field), "~");
+  assert.ok(performance.now() - started < 250);
+});

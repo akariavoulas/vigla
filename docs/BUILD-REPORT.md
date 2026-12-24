@@ -1,6 +1,9 @@
 # Vigla v1 build report
 
 ## Verified
+
+- **Final snapshot on Linux** — 74 Node tests passed, 0 failed, 0 skipped. Playwright printed 60 passed, 20 each in Chromium, Firefox and WebKit. Browser script 6,111 bytes gzip against an 8,192-byte ceiling. See qualifications below.
+- M10 clean tracked-file export, local first alert and incident link, opt-in queue recovery on both recorders, fake Alektor executable arguments, Docker image build with proxy CA, Compose health, UID, volume persistence and CLI off switch.
 - M9 source upload, app and release isolation, real minified demo frame and original filename in both mock alerts on all three engines.
 - M8 T10 and T11, fake phone recovery, failed collector delivery and watchdog provisioning permissions.
 - M7 bilingual matching for 27 rules, signed forms, expiry, escaping and axe WCAG A and AA checks at 360 px.
@@ -10,21 +13,30 @@
 - M3 issue lifecycle, duplicate event IDs and release grouping.
 - M2 hostile requests, disk scan, retention, permissions and both rate gates.
 - M1 core adversarial cases and byte cap.
-
 - M0 install, strict compilation, empty runners and gzip gate in the provisioned checkout.
 
 ## Not verified
+
+- A separate fresh physical machine, unmodified Docker build without the Cloud proxy CA, production HTTPS reverse proxy and actual time to a phone. Local smoke delivery uses a fake receiver. No store declarations, accessibility certification or deployment review performed.
+- Edge, mobile Safari and embedded browsers were unavailable. Playwright WebKit on Linux is not an iPhone. No long-duration memory or load benchmark, quota-exhaustion exercise or exhaustive host compatibility proof.
 - Windows sign-in, actual cross-machine operation and extended five-minute scheduling. Linux tests use real HTTP and explicit rounds with a shortened clock.
 - Physical phones, previous browser versions, installed Alektor and third-party services. The tests deliberately use local HTTP doubles.
-
 - Independent reviewer and coordinator checks remain outstanding.
 
 ## Deviations
-- Node reports fatal unhandled rejections through the monitor. A rejection consumed by an application rejection listener or nonfatal Node mode may be missed. Installing a rejection listener would change the default exit. Fatal delivery is best effort and needs permission to spawn the packaged helper.
 
+- No live deployment or public package installation. Use a built local workspace or script, and supply previously provisioned phone settings through the environment. The first alert in the install check is local. No production service was contacted.
+- Keep diagnostic words only. Arbitrary message prose and non-ASCII labels lose detail, so unrelated failures can group together. Scrubbing cannot identify arbitrary personal names in otherwise valid technical labels or path segments. Audit paths, filenames, IDs and labels before a trial. Keep beacon destinations free of cookies.
+- Page-hide beacon is conditional to reduce disclosure. Network diagnostics from the browser itself are allowed in host checks. CPU work is capped by input size and event count, not a preemptive timer. Tests check recorder counters rather than total browser memory.
+- The six-per-hour cap includes the overflow summary, which waits for a slot. Delivery may be duplicated if interrupted between provider acceptance and SQLite acknowledgement. Sessions and other cross-event facts reflect retained rows. Source mapping uses unique basenames and mapped symbol names when supplied.
+- Node reports fatal unhandled rejections through the monitor. A rejection consumed by an application rejection listener or nonfatal Node mode may be missed. Installing a rejection listener would change the default exit. Fatal delivery is best effort and needs permission to spawn the packaged helper.
 - The recorder can prevent its own logs but cannot suppress native browser diagnostics for blocked requests. T4 dispatches captured ErrorEvents for 10,000 actual throws to avoid overwhelming the test runner with console traffic.
 
 ## Decisions
+
+- Prefer a local, disposable fake-phone smoke test over relying on an external account. Test the final tree without build products, keep the production image read-only outside its data volume, and let BuildKit mount an optional CA only during dependency installation.
+- Opt-in persistence uses a private Node file or a separate browser database. Strip the session ID before writing, assign the new session on replay and retain event IDs to deduplicate. A hard exit can lose a write. Use one process per queue directory.
+- Use one collector writer per volume. Signed links expire after 24 hours. Do not trust forwarded addresses. Behind a reverse proxy the in-memory address limit is shared. The watchdog name is reserved.
 - Use node:module SourceMap on the collector. Keep basenames and mappings without source content, reject ambiguous duplicate basenames, and avoid following map URLs.
 - Enroll watchdog over a pipe. Require a positive last delivery for each configured route. No channel or no delivery history fails the round. The authenticated canary has no issue or alert. Start 15-minute quiet monitoring at enrollment.
 - Use observed values across retained events for browser, OS, release, page and session facts. Issue timestamps use collector time. Only authenticated, unexpired issue links can read or mutate a single issue.
@@ -32,7 +44,6 @@
 - Use a 3 s local page-load ceiling. Check counters, forms, uncaught errors and unexpected console messages, excluding native network or CSP diagnostics. Inspect bounded structures, not process RSS. On hide use beacon only for cross-origin pages explicitly declaring no-referrer, otherwise credentialless keepalive fetch.
 - Use Alektor info payloads including actions and Bark UUID. Count a fan-out as one alert. Queue one overflow summary for the next available hourly slot, preserving the six-alert ceiling.
 - Built-in node:sqlite works on 26 without native addon builds. Use a single WAL writer and bound requests. Keys select the platform, origins must match exactly. Restrict messages to diagnostic words because scrubbing cannot recognize arbitrary names.
-
 - Node 26.x (active LTS Lithium). The image defaults to 24.22.3. I installed 26.15.1 locally with `npm install --prefix .runtime --cache .npm-cache node@26.15.1 --no-audit --no-fund`. Commands below use `export PATH="$PWD/.runtime/node_modules/.bin:$PATH" PLAYWRIGHT_BROWSERS_PATH="$PWD/.browsers"`. The local npm cache avoids writes to the sandbox's read-only home.
 - Keep the existing MIT licence. Bundle shared code into each recorder with esbuild. No runtime packages are needed.
 
@@ -64,7 +75,7 @@ Suite 29 passed, 0 failed. Empty Playwright, 20 B placeholder. Inspected `akaria
 
 Suite 29 passed, 0 failed. Playwright 45 passed, gzip 5900 B. First browser run 37 passed, 2 failed on T2. Reschedule if jitter wakes a timer early, wait for the observed retry and test a separate unique storm. Added demo classifications for T1, full catalogue due M7. Both test and production bundles exercised. Rebuilt and repeated unit and size checks after packaging declarations.
 
-Browser setup for all subsequent runs used `npx playwright install firefox webkit` plus system Chromium. No sudo here. Unpacked missing Debian libraries locally in ignored .runtime from the signed trixie index (sqv and SHA256 checked), linked .so files into WebKit WPE sys/lib since its wrapper resets the library path. Set `export LD_LIBRARY_PATH="$PWD/.runtime/libs/usr/lib/x86_64-linux-gnu" PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1` because ldconfig cannot see the user-local files. Ran `HOME="$PWD/.runtime" TMPDIR="$PWD/.runtime" npm run e2e` with the execution sandbox exception for Firefox (read-only /proc/self/uid_map). On a regular host use Playwright install with dependencies. No browser security sandbox disabled by the tests.
+Browser setup for all subsequent runs used `npx playwright install firefox webkit` plus system Chromium. No sudo here. Unpacked missing Debian libraries locally in ignored .runtime from the signed trixie index (sqv and SHA256 checked), linked .so files into WebKit WPE sys/lib since its wrapper resets the library path. Set `export LD_LIBRARY_PATH="$PWD/.runtime/libs/usr/lib/x86_64-linux-gnu" PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1` because ldconfig cannot see the user-local files. Ran `HOME="$PWD/.runtime" TMPDIR="$PWD/.runtime" npm run e2e` with the execution sandbox exception for Firefox (read-only /proc/self/uid_map). On a regular host use Playwright install with dependencies. The test project uses Playwright’s default engine launch settings apart from the system Chromium path.
 
 ### M6 — Observe Node failures and detect missing heartbeats
 
@@ -81,3 +92,29 @@ Browser setup for all subsequent runs used `npx playwright install firefox webki
 ### M9 — Map minified browser frames before grouping and alerting
 
 `npm run e2e -- -g minified` initially 2 passed, 1 failed. WebKit emitted an anonymous frame starting with @. Fixed the parser. `npm run build`, `npm test` 70 passed, 0 failed. `npm run size` 5905 B. `npm run e2e` 51 passed. Original function names require name metadata in the map.
+
+### M10 — Package the collector and document installation and limits
+
+Added the Docker image, Compose, health check, installation smoke command, bilingual READMEs, reverse proxy and integration instructions, privacy and store guidance, architecture and changelog. Final hardening covered draining in-flight delivery on shutdown, removing session identifiers from persisted queues, replay, failure injection inside actual capture, browser API absence, failed host fetch and CLI status. The early focused browser run exposed a dispatch warning during fixture teardown. It did not recur after draining pending delivery before closing SQLite.
+
+- `npm install`, `npm run build`, `npm run smoke`, `npm test`, `npm run size`. Before the additional performance regression test, 73 passed, 0 failed, 6117 B. `node --test tests/node.test.mjs` 8 passed, 0 failed. `npm run e2e -- -g "IndexedDB|unavailable APIs|fetch failure"` 9 passed. Full `npm run e2e` 60 passed.
+- `node --test tests/core.test.mjs` exposed slow rescans on long unbroken fields. The new 60-field test took about 720 ms and failed its 250 ms budget. After replacing suffix scans with a single segment pass, 23 passed, 0 failed and this test took about 3.5 ms here. This is a regression check on one machine.
+- Final `npm run build && npm run smoke && npm test`, then `npm run size` gave local alert receipt and a working signed page, 74 passed, 0 failed and 6111 B. Repeated from a clean Git index export with `git checkout-index --all --prefix="$PWD/.runtime/final/"` then `cd .runtime/final && npm install && npm run build && npm run smoke && npm test && npm run size`. Same results. With the M5 browser environment set from the repository root, `npm run e2e` from that export printed 60 passed in 30.9 s. No ignored build outputs were copied.
+- `docker compose config --quiet` succeeded. The first `docker compose build collector` failed with SELF_SIGNED_CERT_IN_CHAIN at npm ci. Built with the managed proxy CA secret instead. Initial container smoke exposed unreadable copied script permissions. Specified COPY modes and repeated successfully. The Docker endpoint prefix for every command below was `env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH docker --host=unix:///var/run/docker.sock` in place of docker.
+
+```sh
+docker build --secret id=proxy_ca,src="$CODEX_PROXY_CERT" -t vigla-collector .
+docker compose run --rm --no-deps collector node first-alert.mjs ./index.mjs ./recorder.mjs
+export VIGLA_PORT=34731
+docker compose up -d --no-build --wait --wait-timeout 60
+curl -fsS http://127.0.0.1:34731/health
+docker compose exec -T collector id
+docker compose exec -T collector vigla app create review --origin http://127.0.0.1:4173 | grep -q '^Vigla.init('
+docker compose exec -T collector vigla app list
+docker compose exec -T collector stat -c '%a %n' /data/signing /data/events.sqlite
+docker compose exec -T collector vigla app off review
+docker compose exec -T collector vigla app list
+docker compose down
+```
+
+The same sequence used smoke and verify as app names on earlier checks. Observed the local phone alert, healthy status, HTTP ok, UID 1000, both modes 600, previous app rows across restarts and enabled changing from 1 to 0. Removed only the newly created test volume with `docker volume rm vigla_events`. No package published, release created, visibility change or merge. Independent review remains pending.

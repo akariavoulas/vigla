@@ -10,7 +10,7 @@ import {
   type Delivery,
   type Options,
 } from "../core/session.js";
-import { valid } from "../core/index.js";
+
 export interface NodeOptions extends Options {
   heartbeat?: boolean;
   interval?: number;
@@ -140,13 +140,10 @@ export function init(input: NodeOptions) {
             }
           }
           s.guard(() =>
-            s.persist(
-              Array.isArray(saved) ? saved.slice(-30).filter(valid) : [],
-              (q) => {
-                pending = JSON.stringify(q);
-                void write().catch(() => {});
-              },
-            ),
+            s.persist(Array.isArray(saved) ? saved.slice(-30) : [], (q) => {
+              pending = JSON.stringify(q);
+              void write().catch(() => {});
+            }),
           );
         })
         .catch(() => {});

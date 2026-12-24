@@ -1,4 +1,5 @@
 import {
+  valid,
   clean,
   fit,
   fingerprint,
@@ -110,6 +111,12 @@ export function session(
     reset = 0,
     dropped = 0;
   let save: ((events: EventV1[]) => void) | undefined;
+  function snapshot() {
+    if (save)
+      save(
+        queue.map((e) => ({ ...e, context: { ...e.context, session: "" } })),
+      );
+  }
   function guard(fn: () => void) {
     try {
       if (!disabled) fn();
@@ -173,7 +180,7 @@ export function session(
     for (const _ of batch) sent.push(now);
     const remove = () => {
       queue = queue.filter((x) => !batch.includes(x));
-      save?.(queue);
+      snapshot();
     };
     if (beacon) {
       if (beacon(url, body)) remove();
@@ -183,16 +190,16 @@ export function session(
     const finish = (config?: Config) =>
       guard(() => {
         busy = false;
+        if (config?.enabled === false) {
+          disable();
+          return;
+        }
         if (
           config &&
           typeof config.enabled === "boolean" &&
           Number.isFinite(config.sample_rate) &&
           Number.isInteger(config.max_per_minute)
         ) {
-          if (!config.enabled) {
-            disable();
-            return;
-          }
           rate = Math.max(0, Math.min(1, config.sample_rate));
           max = Math.min(30, Math.max(0, config.max_per_minute));
           delay = 1000;
@@ -259,7 +266,7 @@ export function session(
     queue.push(e);
     if (queue.length > 30) queue.shift();
     schedule();
-    save?.(queue);
+    snapshot();
   }
   function budget() {
     const now = Date.now();
@@ -317,11 +324,13 @@ export function session(
     persist(load: EventV1[], write: typeof save) {
       save = write;
       queue = [
-        ...load.map((e) =>
-          fit(clean({ ...e, context: { ...e.context, session: id } })),
-        ),
+        ...load
+          .map((e) => ({ ...e, context: { ...e?.context, session: id } }))
+          .filter(valid)
+          .map((e) => fit(clean(e))),
         ...queue,
       ].slice(-30);
+      snapshot();
       schedule();
     },
     stats: () => ({

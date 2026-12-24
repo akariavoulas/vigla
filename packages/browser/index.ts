@@ -4,7 +4,7 @@ import {
   type Options,
   type Config,
 } from "../core/session.js";
-import { valid, type EventV1 } from "../core/index.js";
+import { type EventV1 } from "../core/index.js";
 declare const TEST: boolean;
 let current: ReturnType<typeof session> | undefined;
 let warned = false;
@@ -77,21 +77,34 @@ export function init(input: Options) {
       const m = ua.match(pattern);
       return m ? m[1] + " " + m[2] : "Other";
     };
+    let inject = false;
     const s = (current = session(
       o,
       "browser",
-      () => ({
-        path: location.pathname,
-        language: navigator.language,
-        viewport:
-          innerWidth < 600 ? "small" : innerWidth < 1000 ? "medium" : "large",
-        device: /Mobile|Android/.test(ua) ? "mobile" : "desktop",
-        browser: /Edg/.test(ua)
-          ? agent(/(Edg)\/(\d+)/)
-          : agent(/(Chrome|Firefox|Version)\/(\d+)/),
-        os: agent(/(Android|OS|Windows NT|Mac OS X)[ /](\d+)/),
-        online: navigator.onLine,
-      }),
+      () => {
+        if (typeof TEST !== "undefined" && TEST && inject) {
+          inject = false;
+          throw Error();
+        }
+        return {
+          path: location.pathname,
+          language: navigator.language,
+          viewport:
+            innerWidth < 600 ? "small" : innerWidth < 1000 ? "medium" : "large",
+          device: /Mobile|Android/.test(ua) ? "mobile" : "desktop",
+          browser: /Edg/.test(ua)
+            ? agent(/(Edg)\/(\d+)/)
+            : agent(/(Chrome|Firefox|Version)\/(\d+)/).replace(
+                "Version",
+                "Safari",
+              ),
+          os: agent(/(Android|OS|Windows NT|Mac OS X)[ /](\d+)/)
+            .replace("Windows NT", "Windows")
+            .replace("Mac OS X", "macOS")
+            .replace(/^OS /, "iOS "),
+          online: navigator.onLine,
+        };
+      },
       post,
       (f, n) => setTimeout(f, n),
     ));
@@ -99,10 +112,10 @@ export function init(input: Options) {
     if (typeof TEST !== "undefined" && TEST)
       Object.assign(window, {
         stats: s.stats,
-        fault: () =>
-          run(() => {
-            throw Error();
-          }),
+        fault: () => {
+          inject = true;
+          s.capture(Error());
+        },
       });
     function on(target: EventTarget, key: string, f: (e: any) => void) {
       target.addEventListener(key, (e) => run(() => f(e)), true);
@@ -202,7 +215,9 @@ export function init(input: Options) {
                   ? u
                   : u instanceof Request
                     ? u.url
-                    : u.href,
+                    : u instanceof URL
+                      ? u.pathname
+                      : "",
                 start,
                 status,
               );
@@ -259,14 +274,32 @@ export function init(input: Options) {
               db.result
                 .transaction("events", "readwrite")
                 .objectStore("events");
+            let saving = false,
+              pending: EventV1[] | undefined;
+            const drain = () => {
+              if (saving || !pending) return;
+              const req = table().put(pending, 1);
+              pending = undefined;
+              saving = true;
+              req.onsuccess = () => {
+                try {
+                  saving = false;
+                  drain();
+                } catch {}
+              };
+              req.onerror = () => {
+                saving = false;
+              };
+            };
             const load = table().get(1);
             load.onsuccess = () =>
               run(() => {
                 const events = load.result;
                 s.persist(
-                  Array.isArray(events) ? events.slice(-30).filter(valid) : [],
+                  Array.isArray(events) ? events.slice(-30) : [],
                   (q: EventV1[]) => {
-                    table().put(q, 1);
+                    pending = q;
+                    drain();
                   },
                 );
               });

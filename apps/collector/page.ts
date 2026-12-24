@@ -65,7 +65,12 @@ export function summary(s: Store, i: Issue, reason = "") {
   }
   const location = place.slice(0, 46);
   const count =
-    facts.sessions + " " + t("sessions since ", "συνεδρίες από ") + since;
+    facts.sessions +
+    " " +
+    (facts.sessions === 1
+      ? t("session since ", "συνεδρία από ")
+      : t("sessions since ", "συνεδρίες από ")) +
+    since;
   const message =
     (pulse ? "" : what + " · " + location + "\n" + count + "\n") +
     detail +

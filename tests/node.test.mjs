@@ -112,3 +112,30 @@ test("T12 CLI switch stops Node after one request", async (t) => {
   assert.equal(requests, 1);
   assert.equal(events(ctx.s).length, 0);
 });
+test("Node persistence removes session IDs and restores once", async (t) => {
+  const ctx = await setup(t, { node: true });
+  const { readFileSync } = await import("node:fs");
+  const name = ctx.dir + "/" + ctx.key + ".json";
+  const record = (mode) =>
+    spawn(process.execPath, [
+      "--input-type=module",
+      "-e",
+      `
+ import * as v from '@vigla/node'
+ v.init(${JSON.stringify({ endpoint: ctx.url, key: ctx.key, env: "production", release: "demo", persist: true, directory: ctx.dir })})
+ ${mode === "capture" ? "setTimeout(()=>v.capture(Error('timeout')),80)" : ""}
+ setTimeout(()=>{},500)
+ `,
+    ]);
+  const port = ctx.server.address().port;
+  await new Promise((r) => ctx.server.close(r));
+  assert.equal((await once(record("capture"), "close"))[0], 0);
+  const [saved] = JSON.parse(readFileSync(name, "utf8"));
+  assert.equal(saved.context.session, "");
+  ctx.server.listen(port, "127.0.0.1");
+  await once(ctx.server, "listening");
+  assert.equal((await once(record("restore"), "close"))[0], 0);
+  assert.equal(events(ctx.s).length, 1);
+  assert.equal(events(ctx.s)[0].event_id, saved.event_id);
+  assert.deepEqual(JSON.parse(readFileSync(name, "utf8")), []);
+});

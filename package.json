@@ -14,15 +14,17 @@
   "scripts": {
     "build": "tsc && node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs",
-    "e2e": "playwright test --pass-with-no-tests",
-    "size": "node scripts/size.mjs"
+    "e2e": "playwright test",
+    "size": "node scripts/size.mjs",
+    "smoke": "node scripts/first-alert.mjs",
+    "demo": "node examples/demo-site/server.mjs"
   },
   "devDependencies": {
-    "@types/node": "^26.0.0",
-    "typescript": "~5.9.3",
-    "esbuild": "^0.27.0",
     "@playwright/test": "1.66.1",
+    "@types/node": "^26.0.0",
     "axe-core": "^4.10.0",
-    "prettier": "^3.6.0"
+    "esbuild": "^0.27.0",
+    "prettier": "^3.6.0",
+    "typescript": "~5.9.3"
   }
 }

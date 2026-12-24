@@ -181,12 +181,15 @@ export function collector(
       });
     },
   );
+  let delivery = Promise.resolve();
   if (routes) {
     const alerts = new Alerts(store, routes);
-    const poll = setInterval(
-      () => alerts.tick().catch(() => console.warn("Alert dispatch failed")),
-      500,
-    ).unref();
+    const poll = setInterval(() => {
+      if (!alerts.busy)
+        delivery = alerts
+          .tick()
+          .catch(() => console.warn("Alert dispatch failed"));
+    }, 500).unref();
     server.on("close", () => clearInterval(poll));
   }
   server.maxConnections = 256;
@@ -198,7 +201,7 @@ export function collector(
     }
   }, 86400000).unref();
   server.on("close", () => clearInterval(daily));
-  return server;
+  return Object.assign(server, { drain: () => delivery });
 }
 export function cli(s: Store, args: string[]) {
   const [command, action, id] = args;
@@ -248,11 +251,31 @@ export function cli(s: Store, args: string[]) {
     )
       throw Error("Unknown app");
   } else if (command === "link") console.log(base + s.link(action));
-  else if (command === "status")
+  else if (command === "status") {
+    console.table(
+      s.db
+        .prepare(
+          "SELECT id,app,total,state,release FROM issues ORDER BY last DESC LIMIT 20",
+        )
+        .all(),
+    );
+    console.table(
+      s.db.prepare("SELECT app,at,interval,quiet FROM beats").all(),
+    );
+    if (
+      s.db.prepare("SELECT name FROM sqlite_master WHERE name='attempts'").get()
+    )
+      console.table(
+        s.db
+          .prepare(
+            "SELECT channel,at,ok FROM attempts ORDER BY id DESC LIMIT 20",
+          )
+          .all(),
+      );
     console.table(
       s.db.prepare("SELECT app,count(*) events FROM events GROUP BY app").all(),
     );
-  else throw Error("Expected serve, app create/list/on/off, status or link");
+  } else throw Error("Expected serve, app create/list/on/off, status or link");
 }
 if (
   process.argv[1] &&
@@ -260,12 +283,13 @@ if (
 ) {
   try {
     const s = new Store();
-    if (process.argv[2] === "serve")
-      collector(s, 240, 1200, channels(process.env)).listen(
-        Number(process.env.PORT || 3000),
-        "0.0.0.0",
+    if (process.argv[2] === "serve") {
+      const service = collector(s, 240, 1200, channels(process.env));
+      service.listen(Number(process.env.PORT || 3000), "0.0.0.0");
+      process.once("SIGTERM", () =>
+        service.close(() => void service.drain().then(() => s.db.close())),
       );
-    else cli(s, process.argv.slice(2));
+    } else cli(s, process.argv.slice(2));
   } catch {
     console.error("Command failed. Check arguments and data directory.");
     process.exitCode = 1;

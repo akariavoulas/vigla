@@ -89,3 +89,18 @@ test("notify at 1, 10, 100 and 1000 only", async (t) => {
   );
   assert.equal(s.db.prepare("SELECT count(*) n FROM signals").get().n, 4);
 });
+test("local Alektor receives discrete arguments without a shell", async (t) => {
+  const { dir } = await setup(t);
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(
+    dir + "/alektor",
+    '#!/bin/sh\n[ "$#" = 8 ] && [ "$1" = notify ] && [ "$2" = "Some message" ] && [ "$3" = --event ] && [ "$4" = info ] && [ "$5" = --title ] && [ "$6" = Test ] && [ "$7" = --url ] && [ "$8" = "http://localhost/" ]\n',
+    { mode: 0o700 },
+  );
+  const { resolve } = await import("node:path");
+  await channels({ PATH: resolve(dir) }).local({
+    title: "Test",
+    message: "Some message",
+    click: "http://localhost/",
+  });
+});
