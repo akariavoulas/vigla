@@ -1,6 +1,7 @@
 import { upload } from "./maps.js";
 import { randomBytes } from "node:crypto";
 import { page } from "./page.js";
+import { switchCommand, switchPage } from "./switch.js";
 export { explain } from "./explain.js";
 import { Alerts } from "./alerts.js";
 import { channels, type Channels } from "../notify.js";
@@ -31,15 +32,28 @@ class Gate {
     return true;
   }
 }
-async function body(req: IncomingMessage) {
+async function body(req: IncomingMessage, max: number) {
   const parts: Buffer[] = [];
   let size = 0;
   for await (const part of req) {
     size += part.length;
-    if (size > limit) throw Error();
+    if (size > max) throw Error();
     parts.push(part);
   }
-  return JSON.parse(Buffer.concat(parts).toString("utf8"));
+  return Buffer.concat(parts).toString("utf8");
+}
+function privatePage(res: ServerResponse, scripts = false) {
+  const nonce = randomBytes(16).toString("base64");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader(
+    "Content-Security-Policy",
+    `default-src 'none'; style-src 'nonce-${nonce}'; script-src ${scripts ? `'nonce-${nonce}'` : "'none'"}; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
+  );
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  return nonce;
 }
 export function collector(
   store: Store,
@@ -49,7 +63,9 @@ export function collector(
   proxied = process.env.VIGLA_TRUST_PROXY === "1",
 ) {
   const clients = new Gate(),
-    keys = new Gate();
+    keys = new Gate(),
+    switchChecks = new Gate(),
+    switches = new Gate();
   // Behind a reverse proxy every visitor has the address of the proxy, and one
   // of them could use up the budget of all. The last entry is the one that the
   // proxy itself wrote. The address stays in memory in both cases.
@@ -99,6 +115,33 @@ export function collector(
         );
       return send(200, { event_id: stored.event_id, channels: reachable });
     }
+    if (p === "/s") {
+      // Bound signature checks too. Never reveal the route for a bad link,
+      // including after the unauthenticated budget has been exhausted.
+      const visitor = client(req);
+      if (!switchChecks.accept(visitor, 1, 240, store.now())) return send(404);
+      const access = store.authorizeSwitch(url);
+      if (!access) return send(404);
+      if (!switches.accept(visitor, 1, Math.min(perClient, 60), store.now()))
+        return send(429);
+      const nonce = privatePage(res);
+      if (req.method === "GET") return res.end(switchPage(store, nonce));
+      if (req.method !== "POST") return send(405);
+      if (
+        req.headers["content-type"]?.split(";")[0] !==
+        "application/x-www-form-urlencoded"
+      )
+        return send(415);
+      if (Number(req.headers["content-length"]) > 256) return send(413);
+      const form = new URLSearchParams(await body(req, 256));
+      const id = form.get("app"),
+        state = form.get("state");
+      if (form.size !== 2 || !id || (state !== "on" && state !== "off"))
+        return send(400);
+      if (!store.setEnabled(id, state === "on", access)) return send(404);
+      res.writeHead(303, { Location: "/s" + url.search });
+      return res.end();
+    }
     const match = p.match(/^\/i\/([a-f0-9-]{36})(?:\/(mute|resolve))?$/);
     if (match) {
       const [, id, action] = match;
@@ -113,13 +156,7 @@ export function collector(
       }
       const issue = store.issue(id);
       if (!issue) return send(404);
-      const nonce = randomBytes(16).toString("base64");
-      res.setHeader("Referrer-Policy", "no-referrer");
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader(
-        "Content-Security-Policy",
-        `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
-      );
+      const nonce = privatePage(res, true);
       if (action && req.method === "POST") {
         store.change(id, action === "mute" ? "muted" : "resolved");
         res.writeHead(303, { Location: "/i/" + id + url.search });
@@ -127,13 +164,7 @@ export function collector(
         return;
       }
       if (action || req.method !== "GET") return send(405);
-      const html = page(store, issue, url.search, nonce);
-      res.writeHead(200, {
-        "Content-Type": "text/html; charset=utf-8",
-        "X-Content-Type-Options": "nosniff",
-      });
-      res.end(html);
-      return;
+      return res.end(page(store, issue, url.search, nonce));
     }
     if (req.method === "GET" && p === "/health") return send(200, { ok: true });
     if (
@@ -144,7 +175,7 @@ export function collector(
     if (!clients.accept(client(req), 1, perClient, store.now()))
       return send(429);
     if (Number(req.headers["content-length"]) > limit) return send(413);
-    const data = await body(req);
+    const data = JSON.parse(await body(req, limit));
     if (
       !data ||
       typeof data.key !== "string" ||
@@ -238,6 +269,8 @@ export function cli(s: Store, args: string[]) {
   const flag = (name: string) =>
     args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
   const base = process.env.VIGLA_URL || "http://localhost:3000";
+  if (command === "switch" && args.length === 2)
+    return switchCommand(s, action, base);
   if (command === "sourcemaps" && action === "upload") {
     upload(s.db, flag("--release") || "", args.at(-1)!, flag("--app"));
   } else if (command === "watchdog" && action === "export") {
@@ -283,12 +316,7 @@ export function cli(s: Store, args: string[]) {
     )
       throw Error("Expected app tz <id> <zone>");
   } else if (command === "app" && ["off", "on"].includes(action)) {
-    if (
-      !s.db
-        .prepare("UPDATE apps SET enabled=? WHERE id=?")
-        .run(Number(action === "on"), id).changes
-    )
-      throw Error("Unknown app");
+    if (!s.setEnabled(id, action === "on")) throw Error("Unknown app");
   } else if (
     command === "app" &&
     ["messages-on", "messages-off"].includes(action)
@@ -325,7 +353,9 @@ export function cli(s: Store, args: string[]) {
       s.db.prepare("SELECT app,count(*) events FROM events GROUP BY app").all(),
     );
   } else
-    throw Error("Expected serve, app create/list/tz/on/off, status or link");
+    throw Error(
+      "Expected serve, app create/list/tz/on/off, switch, status or link",
+    );
 }
 if (
   process.argv[1] &&
@@ -344,7 +374,7 @@ if (
       process.once("SIGTERM", () =>
         service.close(() => void service.drain().then(() => s.db.close())),
       );
-    } else cli(s, process.argv.slice(2));
+    } else await cli(s, process.argv.slice(2));
   } catch {
     console.error("Command failed. Check arguments and data directory.");
     process.exitCode = 1;

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased · phone switch
+
+- **Verified**
+  - Bilingual signed page, POST-only per-app controls, CLI send, link and revoke, fake notifications, next-request shutdown, injection and mobile axe checks. The build passed with 126 Node tests, 102 browser tests and 7,740 bytes gzip.
+- **Not verified**
+  - Live phone delivery, hosted proxy behavior and physical screen readers.
+- **Deviations**
+  - The signed page extends CLI administration with on/off only. Switch links expire in 24 hours. An explicit send retries failed channels twice while the CLI is running.
+
 ## Unreleased · time and check names
 
 - **Verified**

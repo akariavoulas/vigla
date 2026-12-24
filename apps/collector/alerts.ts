@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { summary } from "./page.js";
 import type { Store, Issue } from "./store.js";
 import type { Channels, Notice } from "../notify.js";
@@ -26,6 +27,33 @@ export class Alerts {
   notice(i: Issue, reason: string): Notice {
     const { title, message } = summary(this.s, i, reason);
     return { title, message, click: this.base + this.s.link(i.id) };
+  }
+  // An explicit admin request has no issue or durable job. Keep the link
+  // out of SQLite and logs. Retry failed channels only while the CLI runs.
+  async sendSwitch(notice: Notice) {
+    const routes = Object.entries(this.routes);
+    if (!routes.length) throw Error("No channels configured");
+    const results = await Promise.all(
+      routes.map(async ([name, send]) => {
+        for (const delay of [0, 1000, 2000]) {
+          if (delay) await wait(delay);
+          if (!this.s.authorizeSwitch(new URL(notice.click))) return false;
+          let ok = false;
+          try {
+            await send(notice);
+            ok = true;
+          } catch {}
+          this.s.db
+            .prepare(
+              "INSERT INTO attempts(job,at,channel,ok) VALUES(NULL,?,?,?)",
+            )
+            .run(this.s.now(), name, Number(ok));
+          if (ok) return true;
+        }
+        return false;
+      }),
+    );
+    if (results.includes(false)) throw Error("Switch delivery failed");
   }
   private dispatch() {
     const db = this.s.db,

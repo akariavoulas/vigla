@@ -131,7 +131,7 @@ export function summary(s: Store, i: Issue, reason = "") {
     timeZone,
   };
 }
-const esc = (x: unknown) =>
+export const esc = (x: unknown) =>
   String(x ?? "—")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

@@ -2,18 +2,27 @@
 
 ## Verified
 
+- **Phone switch** — 126 Node tests passed, 0 failed, 0 skipped. Playwright printed 102 passed, 34 per engine. Browser script 7,740 bytes gzip. Checked both languages, 320 px layout, button dimensions, axe WCAG 2.1 A/AA tags, injection with CSP bypassed for the test, strict CSP with scripts disabled, T12 in the demo, token separation, invalid requests, rate limits, revocation and fake-phone fan-out.
+
 - **Time and check names** — 121 Node tests passed, 0 failed, 0 skipped. Playwright printed 96 passed, 32 per engine. Browser script 7,740 bytes gzip of 8,192. Tested SQLite upgrade and reopen, CLI defaults and rejection, bilingual alerts across the Athens DST jump, redaction on both passes, HTML escaping, nonce enforcement, scripts off and on, and incident axe checks.
 
 ## Not verified
+
+- No owner contact, real notification provider, production proxy, phone lock screen or real-device accessibility check. The fake phone accepted the messages locally.
 
 - Physical phones, production data and delivery, Windows and macOS, other ICU versions and manual assistive technology testing. The browser checks use headless Linux engines and local HTTP receivers.
 
 ## Deviations
 
+- Section 7.1 originally kept administration on the CLI. The requested signed page exposes only app on/off. Delivery of an explicit switch request retries failed channels after 1 and 2 seconds in the command process so no administrative capability needs to be queued.
+
 - The requested follow-up uses `codex/time-and-switch` from `main` at `bb53657` in place of the original v1 milestone branch. No merge or release.
 - The Cloud machine lacked WebKit libraries and Firefox could not write its namespace map in the command sandbox. Used locally extracted Debian packages and ran Playwright outside that sandbox. No project dependency or browser test was removed.
 
 ## Decisions
+
+- Give the switch a separate HMAC message format, 24-hour lifetime and SQLite generation. A CLI revoke invalidates old links in a running collector and the update checks that generation atomically. Use explicit on/off values to make repeated form submissions idempotent. Include the registered watchdog with a warning because the request covers every app.
+- A separate in-memory gate bounds unsigned probes at 240 and valid requests at 60 per client per minute, or the smaller configured client limit for valid requests. A bad link always gets the unknown-path response. The form posts back to its own signed URL without embedding the token in HTML. Use `switch send` for people and reserve `switch link` output for private automation.
 
 - Apply the validated `VIGLA_TZ` once at migration and app creation. Warn and fall back to UTC on a bad environment setting so alerting continues. Reject invalid CLI updates and fixed numeric offsets. Use the short English ICU zone label for both alert languages because Greek ICU can expand a short label to a long phrase. Format each instant separately.
 - Escape the summary around its time element and use only fixed formatting options in the inline script. Check names pass through token detection before truncation, even when that hides a long identifier. Use only static technical labels.
@@ -31,6 +40,11 @@ export HOME="$PWD/.runtime/home" TMPDIR="$PWD/.runtime/tmp" PLAYWRIGHT_SKIP_VALI
 
 - `npm run build && node --test tests/{time,core}.test.mjs` before implementation printed 23 passed and 3 failed. After implementation it printed 26 passed and 0 failed. Added a stored check-name injection test and a UTC default assertion before the full Node run.
 - Full run passed with 121 Node tests, 0 failed, 0 skipped, 96 Playwright tests passed in 60.0 s and 7,740 bytes gzip. npm warned about esbuild's install script. Compilation and bundling succeeded.
+
+### 2. Phone switch
+
+- `npm run build`, `node --test tests/switch.test.mjs` (5 passed, 0 failed) and `npm run e2e -- -g 'signed phone|switch resists'` (6 passed). Added the outer gate for signature verification before the full run.
+- Full run passed with 126 Node tests, 0 failed, 0 skipped, 102 Playwright tests passed in 1.0m and 7,740 bytes gzip. Verified both fake Bark and ntfy, a failed channel followed by a successful retry, and no printed link on send.
 
 ---
 
