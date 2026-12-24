@@ -395,3 +395,26 @@ test("incident mobile layout, localization and WCAG A/AA axe scan", async ({
   await expect(p.locator("strong")).toHaveText("Διορθώθηκε");
   await ctx.close();
 });
+test("minified demo maps back to the real source in both phone alerts", async ({
+  page,
+}) => {
+  execFileSync(
+    process.execPath,
+    [
+      "apps/collector/dist/index.js",
+      "sourcemaps",
+      "upload",
+      "--release",
+      "demo",
+      "examples/demo-site/dist",
+    ],
+    { env: { ...process.env, VIGLA_DATA: dir } },
+  );
+  await load(page);
+  await page.click("#throw");
+  await expect.poll(() => seen.length).toBe(2);
+  const frame = JSON.parse(rows("events")[0].body).error.frames[0];
+  expect(frame.file).toBe("index.ts");
+  expect(frame.line).toBeGreaterThan(1);
+  for (const n of seen) expect(n.message || n.body).toContain("index.ts");
+});

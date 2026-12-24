@@ -71,7 +71,7 @@ export function describe(err: unknown) {
     if (typeof stack === "string")
       for (const line of stack.slice(0, 4096).split("\n").slice(0, 20)) {
         const m = line.match(
-          /^\s*(?:at )?(?:([^ (@]+)[ (]*@?\(?)?((?:https?:\/\/|file:\/\/|\/|[A-Za-z]:\\)[^\s]*?):(\d{1,9}):(\d{1,9})\)?$/,
+          /^\s*(?:at )?(?:([^ (@]{1,120})(?:@| \()|@)?((?:https?:\/\/|file:\/\/|\/|[A-Za-z]:\\)[^\s]*?):(\d{1,9}):(\d{1,9})\)?$/,
         );
         if (m)
           frames.push({

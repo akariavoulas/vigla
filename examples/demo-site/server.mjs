@@ -20,7 +20,7 @@ export function demo(config) {
           ? "const settings=" + JSON.stringify(config.options)
           : readFileSync(
               path === "/demo.js"
-                ? "examples/demo-site/dist/index.js"
+                ? "examples/demo-site/dist/demo.js"
                 : "packages/browser/dist/" +
                     (config.test ? "test" : "recorder") +
                     ".js",

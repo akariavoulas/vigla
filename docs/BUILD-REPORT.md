@@ -1,6 +1,7 @@
 # Vigla v1 build report
 
 ## Verified
+- M9 source upload, app and release isolation, real minified demo frame and original filename in both mock alerts on all three engines.
 - M8 T10 and T11, fake phone recovery, failed collector delivery and watchdog provisioning permissions.
 - M7 bilingual matching for 27 rules, signed forms, expiry, escaping and axe WCAG A and AA checks at 360 px.
 - M6 Linux Node 26 T8 crash, rejection and handled exception subprocess comparisons, T9 heartbeat stop and restart, T12 Node and hostile inputs.
@@ -24,6 +25,7 @@
 - The recorder can prevent its own logs but cannot suppress native browser diagnostics for blocked requests. T4 dispatches captured ErrorEvents for 10,000 actual throws to avoid overwhelming the test runner with console traffic.
 
 ## Decisions
+- Use node:module SourceMap on the collector. Keep basenames and mappings without source content, reject ambiguous duplicate basenames, and avoid following map URLs.
 - Enroll watchdog over a pipe. Require a positive last delivery for each configured route. No channel or no delivery history fails the round. The authenticated canary has no issue or alert. Start 15-minute quiet monitoring at enrollment.
 - Use observed values across retained events for browser, OS, release, page and session facts. Issue timestamps use collector time. Only authenticated, unexpired issue links can read or mutate a single issue.
 - Use uncaughtExceptionMonitor and an unreferenced child carrying only a scrubbed packet on fatal exit. It expires after 2.5 seconds, without keeping the host running. Beat expiry uses collector time, two intervals and 60 s grace.
@@ -75,3 +77,7 @@ Browser setup for all subsequent runs used `npx playwright install firefox webki
 ### M8 — Check the collector and watchdog in both directions
 
 `npm run build`, `node --test tests/watchdog.test.mjs` 3 passed, 0 failed. `npm test` 68 passed, 0 failed, then 69 passed, 0 failed after adding pipe provisioning. `npm run e2e` 48 passed. `npm run size` 5900 B. `sh -n apps/watchdog/start.sh` exit 0. No Windows host available.
+
+### M9 — Map minified browser frames before grouping and alerting
+
+`npm run e2e -- -g minified` initially 2 passed, 1 failed. WebKit emitted an anonymous frame starting with @. Fixed the parser. `npm run build`, `npm test` 70 passed, 0 failed. `npm run size` 5905 B. `npm run e2e` 51 passed. Original function names require name metadata in the map.

@@ -1,3 +1,4 @@
+import { upload } from "./maps.js";
 import { randomBytes } from "node:crypto";
 import { page } from "./page.js";
 export { explain } from "./explain.js";
@@ -204,7 +205,9 @@ export function cli(s: Store, args: string[]) {
   const flag = (name: string) =>
     args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
   const base = process.env.VIGLA_URL || "http://localhost:3000";
-  if (command === "watchdog" && action === "export") {
+  if (command === "sourcemaps" && action === "upload") {
+    upload(s.db, flag("--release") || "", args.at(-1)!, flag("--app"));
+  } else if (command === "watchdog" && action === "export") {
     if (process.stdout.isTTY) throw Error();
     process.stdout.write(JSON.stringify(s.enrollment(base, flag("--lang"))));
   } else if (command === "test") {

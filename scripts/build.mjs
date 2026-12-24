@@ -44,3 +44,12 @@ for (const dir of ["packages/browser", "packages/node"]) {
       readFileSync(d + file, "utf8").replaceAll("../core/", "./core/"),
     );
 }
+await build({
+  entryPoints: ["examples/demo-site/index.ts"],
+  bundle: true,
+  minify: true,
+  keepNames: true,
+  sourcemap: "external",
+  sourcesContent: false,
+  outfile: "examples/demo-site/dist/demo.js",
+});

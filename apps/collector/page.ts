@@ -21,8 +21,18 @@ export function summary(s: Store, i: Issue, reason = "") {
     ? { certain: "Βέβαιο", likely: "Πιθανό", unknown: "Άγνωστο" }[confidence]
     : confidence;
   const file = event?.error.frames.find((f) => f.in_app)?.file;
+  const mapped =
+    event &&
+    s.db
+      .prepare("SELECT mapped FROM events WHERE app=? AND id=?")
+      .get(i.app, event.event_id)?.mapped;
+  const unknown = t("Location unreadable", "Άγνωστη θέση");
   const place =
-    event?.context.path || file || t("Location unreadable", "Άγνωστη θέση");
+    event?.platform === "browser"
+      ? mapped && file
+        ? file
+        : (event.context.path || "").slice(0, 20) + " · " + unknown
+      : file || unknown;
   let title = what;
   let detail = label + " · " + cause;
   let move = action;

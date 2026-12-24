@@ -1,3 +1,4 @@
+import { mapFrames } from "./maps.js";
 import { DatabaseSync } from "node:sqlite";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,7 +8,12 @@ import {
   timingSafeEqual,
   createHmac,
 } from "node:crypto";
-import { fingerprint, clean, type EventV1 } from "../../packages/core/index.js";
+import {
+  fit,
+  fingerprint,
+  clean,
+  type EventV1,
+} from "../../packages/core/index.js";
 
 export const watcher = "watchdog";
 export const key = () => randomBytes(32).toString("base64url");
@@ -45,12 +51,20 @@ export class Store {
     chmodSync(file, 0o600);
     this.db.exec(`PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;
  CREATE TABLE IF NOT EXISTS apps(id TEXT PRIMARY KEY,key TEXT UNIQUE,origins TEXT,lang TEXT,enabled INTEGER);
- CREATE TABLE IF NOT EXISTS events(app TEXT,id TEXT,at INTEGER,body TEXT,issue TEXT,PRIMARY KEY(app,id));
+ CREATE TABLE IF NOT EXISTS maps(app TEXT,release TEXT,file TEXT,data TEXT,PRIMARY KEY(app,release,file));
+ CREATE TABLE IF NOT EXISTS events(app TEXT,id TEXT,at INTEGER,body TEXT,issue TEXT,mapped INTEGER,PRIMARY KEY(app,id));
  CREATE TABLE IF NOT EXISTS beats(app TEXT PRIMARY KEY,at INTEGER,interval INTEGER,quiet INTEGER DEFAULT 0);
  CREATE TABLE IF NOT EXISTS issues(id TEXT PRIMARY KEY,app TEXT,fp TEXT,first INTEGER,last INTEGER,total INTEGER,state TEXT,release TEXT, UNIQUE(app,fp));
  CREATE INDEX IF NOT EXISTS event_issue ON events(issue,at);
  CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY,issue TEXT REFERENCES issues(id) ON DELETE CASCADE,reason TEXT,at INTEGER,processed INTEGER DEFAULT 0);
  CREATE INDEX IF NOT EXISTS event_time ON events(at);`);
+    if (
+      !this.db
+        .prepare("PRAGMA table_info(events)")
+        .all()
+        .some((col) => col.name === "mapped")
+    )
+      this.db.exec("ALTER TABLE events ADD COLUMN mapped INTEGER DEFAULT 0");
   }
   create(id: string, origins: string[] = [], lang = "en") {
     if (
@@ -99,12 +113,15 @@ export class Store {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       for (const raw of events) {
-        const e = clean(raw);
+        let e = clean(raw);
+        const mapped = mapFrames(this.db, app.id, e);
+        if (mapped) e = fit(clean(e));
         const at = this.now();
         if (
           !this.db
-            .prepare("INSERT OR IGNORE INTO events VALUES(?,?,?,?,NULL)")
-            .run(app.id, e.event_id, at, JSON.stringify(e)).changes
+            .prepare("INSERT OR IGNORE INTO events VALUES(?,?,?,?,NULL,?)")
+            .run(app.id, e.event_id, at, JSON.stringify(e), Number(mapped))
+            .changes
         )
           continue;
         if (e.type === "heartbeat") {
