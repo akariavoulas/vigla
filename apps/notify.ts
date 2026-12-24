@@ -1,0 +1,107 @@
+import { randomUUID } from "node:crypto";
+import { accessSync, constants } from "node:fs";
+import { delimiter, join } from "node:path";
+import { execFile } from "node:child_process";
+export type Notice = { title: string; message: string; click: string };
+export type Channels = Record<string, (n: Notice) => Promise<void>>;
+async function post(url: string, body: unknown, bark = false) {
+  const u = new URL(url);
+  if (
+    u.protocol !== "https:" &&
+    !["127.0.0.1", "localhost", "[::1]"].includes(u.hostname)
+  )
+    throw Error();
+  const r = await fetch(u, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) {
+    await r.body?.cancel();
+    throw Error();
+  }
+  if (bark) {
+    const stream = r.body?.getReader();
+    let text = "";
+    if (!stream) throw Error();
+    for (;;) {
+      const { done, value } = await stream.read();
+      if (done) break;
+      if (text.length + value.length > 4096) {
+        await stream.cancel();
+        throw Error();
+      }
+      text += Buffer.from(value).toString();
+    }
+    if (JSON.parse(text).code !== 200) throw Error();
+  } else await r.body?.cancel();
+}
+export function channels(env: NodeJS.ProcessEnv): Channels {
+  const get = (k: string) => env["VIGLA_" + k] || env["ALEKTOR_" + k];
+  const result: Channels = {};
+  const device_key = get("BARK_KEY"),
+    topic = get("TOPIC"),
+    phone = get("PHONE");
+  if (device_key && phone !== "android")
+    result.bark = ({ title, message, click }) =>
+      post(
+        (get("BARK_SERVER") || "https://api.day.app").replace(/\/+$/, "") +
+          "/push",
+        {
+          device_key,
+          title,
+          body: message,
+          url: click,
+          group: "Alektor",
+          level: "active",
+          id: randomUUID(),
+        },
+        true,
+      );
+  if (topic && (!result.bark || phone === "both"))
+    result.ntfy = ({ title, message, click }) =>
+      post(get("SERVER") || "https://ntfy.sh", {
+        topic,
+        title,
+        message,
+        priority: 4,
+        tags: ["bell"],
+        click,
+        actions: [{ action: "view", label: "Open", url: click }],
+      });
+  const hook = env.VIGLA_WEBHOOK;
+  if (hook) result.webhook = (n) => post(hook, n);
+  for (const path of (env.PATH || "").split(delimiter).filter(Boolean)) {
+    const file = join(
+      path,
+      process.platform === "win32" ? "alektor.exe" : "alektor",
+    );
+    try {
+      accessSync(file, constants.X_OK);
+    } catch {
+      continue;
+    }
+    result.local = ({ title, message, click }) =>
+      new Promise((resolve, reject) =>
+        execFile(
+          file,
+          [
+            "notify",
+            message,
+            "--event",
+            "info",
+            "--title",
+            title,
+            "--url",
+            click,
+          ],
+          { timeout: 5000, windowsHide: true, maxBuffer: 16384 },
+          (err) => (err ? reject(err) : resolve()),
+        ),
+      );
+    break;
+  }
+  return result;
+}

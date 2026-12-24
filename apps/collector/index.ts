@@ -1,3 +1,6 @@
+import { Alerts } from "./alerts.js";
+import { channels, type Channels } from "../notify.js";
+export { Alerts, channels };
 import {
   createServer,
   type IncomingMessage,
@@ -32,7 +35,12 @@ async function body(req: IncomingMessage) {
   }
   return JSON.parse(Buffer.concat(parts).toString("utf8"));
 }
-export function collector(store: Store, perClient = 240, perKey = 1200) {
+export function collector(
+  store: Store,
+  perClient = 240,
+  perKey = 1200,
+  routes?: Channels,
+) {
   const clients = new Gate(),
     keys = new Gate();
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -105,6 +113,14 @@ export function collector(store: Store, perClient = 240, perKey = 1200) {
       });
     },
   );
+  if (routes) {
+    const alerts = new Alerts(store, routes);
+    const poll = setInterval(
+      () => alerts.tick().catch(() => console.warn("Alert dispatch failed")),
+      500,
+    ).unref();
+    server.on("close", () => clearInterval(poll));
+  }
   server.maxConnections = 256;
   const daily = setInterval(() => {
     try {
@@ -121,7 +137,20 @@ export function cli(s: Store, args: string[]) {
   const flag = (name: string) =>
     args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
   const base = process.env.VIGLA_URL || "http://localhost:3000";
-  if (command === "app" && action === "create") {
+  if (command === "test") {
+    const app = s.db.prepare("SELECT * FROM apps WHERE id=?").get(action);
+    if (!app) throw Error();
+    const routes = channels(process.env);
+    if (!Object.keys(routes).length) throw Error();
+    const id = crypto.randomUUID();
+    s.db
+      .prepare("INSERT INTO issues VALUES(?,?,?,?,?,1,'open','test')")
+      .run(id, action, id, s.now(), s.now());
+    s.db
+      .prepare("INSERT INTO signals(issue,reason,at) VALUES(?,'test',?)")
+      .run(id, s.now());
+    console.log("Test queued / Η δοκιμή μπήκε στην ουρά");
+  } else if (command === "app" && action === "create") {
     const key = s.create(id, flag("--origin")?.split(","), flag("--lang"));
     console.log(
       "Vigla.init(" +
@@ -158,7 +187,10 @@ if (
   try {
     const s = new Store();
     if (process.argv[2] === "serve")
-      collector(s).listen(Number(process.env.PORT || 3000), "0.0.0.0");
+      collector(s, 240, 1200, channels(process.env)).listen(
+        Number(process.env.PORT || 3000),
+        "0.0.0.0",
+      );
     else cli(s, process.argv.slice(2));
   } catch {
     console.error("Command failed. Check arguments and data directory.");

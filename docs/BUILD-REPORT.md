@@ -1,6 +1,7 @@
 # Vigla v1 build report
 
 ## Verified
+- M4 fake ntfy, Bark and webhook bodies, delivery attempts, backoff, thresholds and summary.
 - M3 issue lifecycle, duplicate event IDs and release grouping.
 - M2 hostile requests, disk scan, retention, permissions and both rate gates.
 - M1 core adversarial cases and byte cap.
@@ -16,6 +17,7 @@
 - None at scaffold stage.
 
 ## Decisions
+- Use Alektor info payloads including actions and Bark UUID. Count a fan-out as one alert. Queue one overflow summary for the next available hourly slot, preserving the six-alert ceiling.
 - Built-in node:sqlite works on 26 without native addon builds. Use a single WAL writer and bound requests. Keys select the platform, origins must match exactly. Restrict messages to diagnostic words because scrubbing cannot recognize arbitrary names.
 
 - Node 26.x (active LTS Lithium). The image defaults to 24.22.3. I installed 26.15.1 locally with `npm install --prefix .runtime --cache .npm-cache node@26.15.1 --no-audit --no-fund`. Commands below use `export PATH="$PWD/.runtime/node_modules/.bin:$PATH" PLAYWRIGHT_BROWSERS_PATH="$PWD/.browsers"`. The local npm cache avoids writes to the sandbox's read-only home.
@@ -40,3 +42,7 @@ Suite 25 passed, 0 failed. Empty Playwright, 20 B placeholder. First run 24/1 be
 ### M3 — Track issue transitions and durable alert triggers
 
 Suite 26 passed, 0 failed. Empty Playwright, 20 B placeholder. Transactional grouping, regression state, mute, counts and issue expiry. Transport follows in M4.
+
+### M4 — Deliver alerts through phone, command and webhook channels
+
+Suite 29 passed, 0 failed. Empty Playwright, 20 B placeholder. Inspected `akariavoulas/alektor/bin/alerts.cjs` via GitHub. Added persistent delivery jobs, six attempts per channel, test command and no-shell local invocation. No live phones or installed Alektor exercised. Plain explanations follow in M7.
