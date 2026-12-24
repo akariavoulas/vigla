@@ -29,3 +29,32 @@ export function event(type = "error") {
     },
   };
 }
+import { Store, collector } from "@vigla/collector";
+import { mkdtempSync, rmSync } from "node:fs";
+import { once } from "node:events";
+export const origin = "http://example.test";
+export async function listen(server) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return "http://127.0.0.1:" + server.address().port;
+}
+export async function setup(t, options = {}) {
+  const dir = mkdtempSync("test-results-db-");
+  const s = new Store(dir, options.now);
+  const key = s.create("demo", options.node ? [] : [origin]);
+  const server = collector(s, options.client, options.limit);
+  const url = await listen(server);
+  t.after(async () => {
+    server.closeAllConnections();
+    if (server.listening) await new Promise((r) => server.close(r));
+    s.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const post = (events = [event()], token = key, o = origin) =>
+    fetch(url + "/api/v1/ingest", {
+      method: "POST",
+      headers: { origin: o },
+      body: JSON.stringify({ events, key: token }),
+    });
+  return { s, key, url, dir, post, server, app: s.app(key) };
+}

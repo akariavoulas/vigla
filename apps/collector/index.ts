@@ -1,1 +1,167 @@
-export {}
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import { pathToFileURL } from "node:url";
+import { valid } from "../../packages/core/index.js";
+import { Store } from "./store.js";
+export { Store } from "./store.js";
+const limit = 20 * 32768 + 512;
+class Gate {
+  private counts = new Map<string, number>();
+  private window = 0;
+  accept(id: string, n: number, max: number, now: number) {
+    if (now >= this.window) {
+      this.counts.clear();
+      this.window = now + 60000;
+    }
+    const count = this.counts.get(id) || 0;
+    if (count + n > max || (!count && this.counts.size >= 10000)) return false;
+    this.counts.set(id, count + n);
+    return true;
+  }
+}
+async function body(req: IncomingMessage) {
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const part of req) {
+    size += part.length;
+    if (size > limit) throw Error();
+    parts.push(part);
+  }
+  return JSON.parse(Buffer.concat(parts).toString("utf8"));
+}
+export function collector(store: Store, perClient = 240, perKey = 1200) {
+  const clients = new Gate(),
+    keys = new Gate();
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    const send = (status: number, obj: unknown = {}) => {
+      res.writeHead(status, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(JSON.stringify(obj));
+    };
+    const url = new URL(req.url || "/", "http://localhost");
+    const p = url.pathname;
+    if (req.method === "GET" && p === "/health") return send(200, { ok: true });
+    if (
+      req.method !== "POST" ||
+      !["/api/v1/ingest", "/api/v1/heartbeat"].includes(p)
+    )
+      return send(404);
+    if (
+      !clients.accept(req.socket.remoteAddress || "", 1, perClient, store.now())
+    )
+      return send(429);
+    if (Number(req.headers["content-length"]) > limit) return send(413);
+    const data = await body(req);
+    if (
+      !data ||
+      typeof data.key !== "string" ||
+      data.key.length !== 43 ||
+      Object.keys(data).length !== 2 ||
+      !Array.isArray(data.events) ||
+      !data.events.length ||
+      data.events.length > 20
+    )
+      return send(400);
+    const app = store.app(data.key);
+    if (!app) return send(403);
+    const origin = req.headers.origin;
+    if (
+      app.origins
+        ? !origin || !app.origins.split(" ").includes(origin)
+        : !!origin
+    )
+      return send(403);
+    if (origin) res.setHeader("Access-Control-Allow-Origin", origin);
+    if (!keys.accept(app.id, data.events.length, perKey, store.now()))
+      return send(429);
+    if (
+      !data.events.every(
+        (e: unknown) =>
+          valid(e) &&
+          e.platform === (app.origins ? "browser" : "node") &&
+          (e.type === "heartbeat") === p.endsWith("heartbeat"),
+      )
+    )
+      return send(400);
+    if (app.enabled) store.ingest(app, data.events);
+    send(200, { enabled: !!app.enabled, sample_rate: 1, max_per_minute: 30 });
+  }
+  const server = createServer(
+    {
+      requestTimeout: 10000,
+      headersTimeout: 8000,
+      connectionsCheckingInterval: 2000,
+    },
+    (req, res) => {
+      handle(req, res).catch(() => {
+        if (!res.headersSent) res.writeHead(400);
+        res.end();
+      });
+    },
+  );
+  server.maxConnections = 256;
+  const daily = setInterval(() => {
+    try {
+      store.retain();
+    } catch {
+      console.warn("Retention failed");
+    }
+  }, 86400000).unref();
+  server.on("close", () => clearInterval(daily));
+  return server;
+}
+export function cli(s: Store, args: string[]) {
+  const [command, action, id] = args;
+  const flag = (name: string) =>
+    args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
+  const base = process.env.VIGLA_URL || "http://localhost:3000";
+  if (command === "app" && action === "create") {
+    const key = s.create(id, flag("--origin")?.split(","), flag("--lang"));
+    console.log(
+      "Vigla.init(" +
+        JSON.stringify({
+          key,
+          endpoint: base,
+          release: "1",
+          env: "production",
+        }) +
+        ")",
+    );
+  } else if (command === "app" && action === "list")
+    console.table(
+      s.db.prepare("SELECT id,origins,lang,enabled FROM apps").all(),
+    );
+  else if (command === "app" && ["off", "on"].includes(action)) {
+    if (
+      !s.db
+        .prepare("UPDATE apps SET enabled=? WHERE id=?")
+        .run(Number(action === "on"), id).changes
+    )
+      throw Error("Unknown app");
+  } else if (command === "link") console.log(base + s.link(action));
+  else if (command === "status")
+    console.table(
+      s.db.prepare("SELECT app,count(*) events FROM events GROUP BY app").all(),
+    );
+  else throw Error("Expected serve, app create/list/on/off, status or link");
+}
+if (
+  process.argv[1] &&
+  pathToFileURL(process.argv[1]).href === import.meta.url
+) {
+  try {
+    const s = new Store();
+    if (process.argv[2] === "serve")
+      collector(s).listen(Number(process.env.PORT || 3000), "0.0.0.0");
+    else cli(s, process.argv.slice(2));
+  } catch {
+    console.error("Command failed. Check arguments and data directory.");
+    process.exitCode = 1;
+  }
+}
