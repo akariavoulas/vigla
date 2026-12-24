@@ -7,6 +7,7 @@ for (const dir of [
   "apps/collector",
   "apps/watchdog",
   "examples/demo-site",
+  "examples/demo-shop",
 ]) {
   const platform =
     dir === "packages/browser" || dir.startsWith("examples/")
@@ -14,7 +15,9 @@ for (const dir of [
       : "node";
   cpSync("dist/" + dir, dir + "/dist", { recursive: true });
   await build({
-    entryPoints: [dir + "/index.ts"],
+    entryPoints: [
+      dir + (dir === "examples/demo-shop" ? "/checkout.ts" : "/index.ts"),
+    ],
     platform,
     format: "esm",
     define: { TEST: "false" },
@@ -22,6 +25,8 @@ for (const dir of [
     outdir: dir + "/dist",
   });
 }
+for (const file of ["index.html", "style.css"])
+  cpSync("examples/demo-shop/" + file, "examples/demo-shop/dist/" + file);
 for (const TEST of [false, true])
   await build({
     entryPoints: ["packages/browser/index.ts"],
