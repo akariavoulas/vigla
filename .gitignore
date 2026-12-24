@@ -10,3 +10,4 @@ playwright-report/
 *.log
 test-results-db-*/
 .vigla-queue/
+.watch.json

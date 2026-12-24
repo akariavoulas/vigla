@@ -42,6 +42,10 @@ export function summary(s: Store, i: Issue, reason = "") {
     title = down
       ? t("The app went quiet", "Η εφαρμογή σίγησε")
       : t("The app is back", "Η εφαρμογή επέστρεψε");
+    if (i.app === "watchdog")
+      title = down
+        ? t("The watchdog went quiet", "Σίγησε η επιτήρηση")
+        : t("The watchdog is back", "Η επιτήρηση επέστρεψε");
     detail = down
       ? t("No recent signal. Cause unknown", "Δεν έφτασε σήμα. Άγνωστη αιτία")
       : t("A new signal arrived", "Έφτασε νέο σήμα");

@@ -9,6 +9,7 @@ import {
 } from "node:crypto";
 import { fingerprint, clean, type EventV1 } from "../../packages/core/index.js";
 
+export const watcher = "watchdog";
 export const key = () => randomBytes(32).toString("base64url");
 export function same(a: string, b: string) {
   const x = Buffer.from(a),
@@ -64,6 +65,15 @@ export class Store {
       .run(id, token, origins.join(" "), lang);
     return token;
   }
+  enrollment(endpoint: string, lang = "en") {
+    const registered = this.db
+      .prepare("SELECT key FROM apps WHERE id=?")
+      .get(watcher);
+    const token = this.sign("watchdog-token", 0);
+    const key = registered?.key ?? this.create(watcher, [], lang);
+    if (!registered) this.beat(watcher, 300000);
+    return { token, key, endpoint, lang };
+  }
   app(token: string) {
     const row = this.db.prepare("SELECT * FROM apps WHERE key=?").get(token) as
       App | undefined;
@@ -101,6 +111,7 @@ export class Store {
           this.beat(app.id, e.interval!);
           continue;
         }
+        if (app.id === watcher) continue;
         const fp = fingerprint(e, app.id);
         const old = this.db
           .prepare("SELECT * FROM issues WHERE app=? AND fp=?")
@@ -166,7 +177,7 @@ export class Store {
   quiet(grace = 60000) {
     for (const row of this.db
       .prepare(
-        "SELECT app FROM beats JOIN apps ON beats.app=apps.id WHERE enabled=1 AND quiet=0 AND at+2*interval+?<=?",
+        "SELECT app FROM beats JOIN apps ON beats.app=apps.id WHERE enabled=1 AND quiet=0 AND at+CASE WHEN app='watchdog' THEN 900000 ELSE 2*interval+? END<=?",
       )
       .all(grace, this.now())) {
       this.transition(String(row.app), "quiet");

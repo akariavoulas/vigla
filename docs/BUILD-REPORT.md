@@ -1,6 +1,7 @@
 # Vigla v1 build report
 
 ## Verified
+- M8 T10 and T11, fake phone recovery, failed collector delivery and watchdog provisioning permissions.
 - M7 bilingual matching for 27 rules, signed forms, expiry, escaping and axe WCAG A and AA checks at 360 px.
 - M6 Linux Node 26 T8 crash, rejection and handled exception subprocess comparisons, T9 heartbeat stop and restart, T12 Node and hostile inputs.
 - M5 Linux Chromium 156, Firefox 162.0.1 and WebKit 27.2. T1–T7, T12 browser and extra XHR and storm checks.
@@ -12,6 +13,7 @@
 - M0 install, strict compilation, empty runners and gzip gate in the provisioned checkout.
 
 ## Not verified
+- Windows sign-in, actual cross-machine operation and extended five-minute scheduling. Linux tests use real HTTP and explicit rounds with a shortened clock.
 - Physical phones, previous browser versions, installed Alektor and third-party services. The tests deliberately use local HTTP doubles.
 
 - Independent reviewer and coordinator checks remain outstanding.
@@ -22,6 +24,7 @@
 - The recorder can prevent its own logs but cannot suppress native browser diagnostics for blocked requests. T4 dispatches captured ErrorEvents for 10,000 actual throws to avoid overwhelming the test runner with console traffic.
 
 ## Decisions
+- Enroll watchdog over a pipe. Require a positive last delivery for each configured route. No channel or no delivery history fails the round. The authenticated canary has no issue or alert. Start 15-minute quiet monitoring at enrollment.
 - Use observed values across retained events for browser, OS, release, page and session facts. Issue timestamps use collector time. Only authenticated, unexpired issue links can read or mutate a single issue.
 - Use uncaughtExceptionMonitor and an unreferenced child carrying only a scrubbed packet on fatal exit. It expires after 2.5 seconds, without keeping the host running. Beat expiry uses collector time, two intervals and 60 s grace.
 - Use a 3 s local page-load ceiling. Check counters, forms, uncaught errors and unexpected console messages, excluding native network or CSP diagnostics. Inspect bounded structures, not process RSS. On hide use beacon only for cross-origin pages explicitly declaring no-referrer, otherwise credentialless keepalive fetch.
@@ -68,3 +71,7 @@ Browser setup for all subsequent runs used `npx playwright install firefox webki
 ### M7 — Explain incidents in two languages and protect incident pages
 
 `npm run build`, `npm test` 65 passed, 0 failed. `npm run size` 5900 B. `npm run e2e` 48 passed. After restricting CSS with a nonce, repeated unit/size unchanged and `npm run e2e -- -g "incident mobile"` 3 passed. Axe is injected with CSP bypass in the scan, escaping and response policy are separately asserted. This is not manual WCAG certification.
+
+### M8 — Check the collector and watchdog in both directions
+
+`npm run build`, `node --test tests/watchdog.test.mjs` 3 passed, 0 failed. `npm test` 68 passed, 0 failed, then 69 passed, 0 failed after adding pipe provisioning. `npm run e2e` 48 passed. `npm run size` 5900 B. `sh -n apps/watchdog/start.sh` exit 0. No Windows host available.

@@ -11,7 +11,7 @@ import {
 } from "node:http";
 import { pathToFileURL } from "node:url";
 import { valid } from "../../packages/core/index.js";
-import { Store } from "./store.js";
+import { same, watcher, Store } from "./store.js";
 export { Store } from "./store.js";
 const limit = 20 * 32768 + 512;
 class Gate {
@@ -57,6 +57,33 @@ export function collector(
     };
     const url = new URL(req.url || "/", "http://localhost");
     const p = url.pathname;
+    if (req.method === "GET" && p.startsWith("/api/v1/canary/")) {
+      if (
+        !same(
+          req.headers.authorization || "",
+          "Bearer " + store.sign("watchdog-token", 0),
+        )
+      )
+        return send(403);
+      const row = store.db
+        .prepare("SELECT body FROM events WHERE app=? AND id=?")
+        .get(watcher, p.slice("/api/v1/canary/".length));
+      if (!row) return send(404);
+      const stored = JSON.parse(String(row.body));
+      if (stored.type !== "message") return send(404);
+      const names = Object.keys(routes || {});
+      const reachable =
+        names.length > 0 &&
+        names.every(
+          (name) =>
+            store.db
+              .prepare(
+                "SELECT ok FROM attempts WHERE channel=? ORDER BY id DESC LIMIT 1",
+              )
+              .get(name)?.ok === 1,
+        );
+      return send(200, { event_id: stored.event_id, channels: reachable });
+    }
     const match = p.match(/^\/i\/([a-f0-9-]{36})(?:\/(mute|resolve))?$/);
     if (match) {
       const [, id, action] = match;
@@ -128,6 +155,15 @@ export function collector(
       )
     )
       return send(400);
+    if (
+      app.id === watcher &&
+      !data.events.every(
+        (e: { type: string; interval?: number }) =>
+          e.type === "message" ||
+          (e.type === "heartbeat" && e.interval === 300000),
+      )
+    )
+      return send(400);
     if (app.enabled) store.ingest(app, data.events);
     send(200, { enabled: !!app.enabled, sample_rate: 1, max_per_minute: 30 });
   }
@@ -168,7 +204,10 @@ export function cli(s: Store, args: string[]) {
   const flag = (name: string) =>
     args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
   const base = process.env.VIGLA_URL || "http://localhost:3000";
-  if (command === "test") {
+  if (command === "watchdog" && action === "export") {
+    if (process.stdout.isTTY) throw Error();
+    process.stdout.write(JSON.stringify(s.enrollment(base, flag("--lang"))));
+  } else if (command === "test") {
     const app = s.db.prepare("SELECT * FROM apps WHERE id=?").get(action);
     if (!app) throw Error();
     const routes = channels(process.env);
@@ -182,6 +221,7 @@ export function cli(s: Store, args: string[]) {
       .run(id, s.now());
     console.log("Test queued / Η δοκιμή μπήκε στην ουρά");
   } else if (command === "app" && action === "create") {
+    if (id === watcher) throw Error();
     const key = s.create(id, flag("--origin")?.split(","), flag("--lang"));
     console.log(
       "Vigla.init(" +
