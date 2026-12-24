@@ -22,11 +22,28 @@ export function same(a: string, b: string) {
     y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
 }
+// Newer Intl versions also accept numeric offsets, which do not track DST.
+export function zone(value: string) {
+  if (!value || /^[+-]/.test(value)) throw Error("Expected an IANA time zone");
+  new Intl.DateTimeFormat("en", { timeZone: value });
+  return value;
+}
+function defaultZone() {
+  try {
+    return zone(process.env.VIGLA_TZ || "UTC");
+  } catch {
+    console.warn(
+      "Invalid VIGLA_TZ, using UTC / Άκυρη ζώνη VIGLA_TZ, χρήση UTC",
+    );
+    return "UTC";
+  }
+}
 export type App = {
   id: string;
   key: string;
   origins: string;
   lang: "el" | "en";
+  tz: string;
   enabled: number;
   messages: number;
 };
@@ -34,6 +51,7 @@ export class Store {
   db: DatabaseSync;
   secret: string;
   private started: number;
+  private defaultZone = defaultZone();
   constructor(
     readonly dir = process.env.VIGLA_DATA || ".data",
     readonly now = Date.now,
@@ -70,13 +88,24 @@ export class Store {
       this.db.exec("ALTER TABLE events ADD COLUMN mapped INTEGER DEFAULT 0");
     // Whether the developer's own error sentence is kept. Off for every app
     // until its owner turns it on, and the recorder has to ask for it as well.
-    if (
-      !this.db
-        .prepare("PRAGMA table_info(apps)")
-        .all()
-        .some((col) => col.name === "messages")
-    )
-      this.db.exec("ALTER TABLE apps ADD COLUMN messages INTEGER DEFAULT 0");
+    // Serialize first open with concurrent CLI commands. Fill existing rows
+    // only on upgrade, so future defaults never overwrite an app setting.
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const columns = this.db.prepare("PRAGMA table_info(apps)").all();
+      if (!columns.some((col) => col.name === "messages"))
+        this.db.exec("ALTER TABLE apps ADD COLUMN messages INTEGER DEFAULT 0");
+      if (!columns.some((col) => col.name === "tz")) {
+        this.db.exec(
+          "ALTER TABLE apps ADD COLUMN tz TEXT NOT NULL DEFAULT 'UTC'",
+        );
+        this.db.prepare("UPDATE apps SET tz=?").run(this.defaultZone);
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
   }
   create(id: string, origins: string[] = [], lang = "en") {
     if (
@@ -88,9 +117,9 @@ export class Store {
     const token = key();
     this.db
       .prepare(
-        "INSERT INTO apps(id,key,origins,lang,enabled) VALUES(?,?,?,?,1)",
+        "INSERT INTO apps(id,key,origins,lang,enabled,tz) VALUES(?,?,?,?,1,?)",
       )
-      .run(id, token, origins.join(" "), lang);
+      .run(id, token, origins.join(" "), lang, this.defaultZone);
     return token;
   }
   enrollment(endpoint: string, lang = "en") {

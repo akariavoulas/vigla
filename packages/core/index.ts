@@ -118,10 +118,9 @@ function identifier(value: string, n: number) {
 // The label of an explicit check is written by the developer and is the only
 // thing that tells two checks apart, so letters of any script and spaces stay.
 function checkName(value: string) {
-  const s = value.slice(0, 64);
-  const plain = s.replace(/[^ -~]/g, "x");
-  return scrub(plain, false) === plain
-    ? s.replace(/[^\p{L}\p{M}\p{N} _.~-]+/gu, "~")
+  // Check before truncating so a cut through an address or key cannot leak it.
+  return value.length <= 2048 && scrub(value, true, false) === value
+    ? value.slice(0, 64).replace(/[^\p{L}\p{M}\p{N} _.~()\[\],:/-]+/gu, "~")
     : "~";
 }
 // Keep diagnostic terms only. Arbitrary prose may itself be personal data.

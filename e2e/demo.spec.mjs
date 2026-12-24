@@ -74,7 +74,7 @@ test.afterEach(async () => {
   for (const server of [site, receiver, phone]) {
     server.closeAllConnections();
     if (server.listening) await new Promise((r) => server.close(r));
-    await server.drain?.()
+    await server.drain?.();
   }
   s.db.close();
   rmSync(dir, { recursive: true, force: true });
@@ -506,4 +506,50 @@ test("fetch failure reaches the host and recorder with no recursive delivery", a
   expect(JSON.parse(rows("events")[0].body).type).toBe("http");
   expect(sent.join("")).not.toContain("hidden");
   await host(page);
+});
+
+test("check names and every incident time with and without scripts under CSP", async ({
+  page,
+  browser,
+}) => {
+  const name = "Καλάθι (α, β): [σύνολο] / pay";
+  s.db.exec("UPDATE apps SET tz='Europe/Athens'");
+  await load(page);
+  await page.click("#count");
+  await page.evaluate((name) => Vigla.check(name, () => false), name);
+  await expect.poll(() => rows("issues").length).toBe(1);
+  const [issue] = rows("issues");
+  const link = config.options.endpoint + s.link(issue.id);
+  const crumbs = s.latest(issue.id).breadcrumbs;
+  expect(crumbs.length).toBeGreaterThan(0);
+  for (const javaScriptEnabled of [false, true]) {
+    const ctx = await browser.newContext({
+      javaScriptEnabled,
+      timezoneId: "America/New_York",
+    });
+    const p = await ctx.newPage();
+    await p.goto(link);
+    await expect(p.locator("p")).toContainText(name);
+    const times = p.locator("time");
+    const instants = [issue.first, ...crumbs.map((b) => b.ts), issue.first];
+    await expect(times).toHaveCount(instants.length);
+    for (const [index, at] of instants.entries()) {
+      await expect(times.nth(index)).toHaveAttribute(
+        "datetime",
+        new Date(at).toISOString(),
+      );
+      const clock = new Intl.DateTimeFormat("en", {
+        timeZone: javaScriptEnabled ? "America/New_York" : "Europe/Athens",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      }).format(at);
+      await expect(times.nth(index)).toContainText(clock);
+      await expect(times.nth(index)).toHaveText(
+        javaScriptEnabled ? /E[DS]T|GMT[-−][45]/ : /GMT\+[23]/,
+      );
+    }
+    await ctx.close();
+  }
 });

@@ -2,6 +2,44 @@
 
 ## Verified
 
+- **Time and check names** — 121 Node tests passed, 0 failed, 0 skipped. Playwright printed 96 passed, 32 per engine. Browser script 7,740 bytes gzip of 8,192. Tested SQLite upgrade and reopen, CLI defaults and rejection, bilingual alerts across the Athens DST jump, redaction on both passes, HTML escaping, nonce enforcement, scripts off and on, and incident axe checks.
+
+## Not verified
+
+- Physical phones, production data and delivery, Windows and macOS, other ICU versions and manual assistive technology testing. The browser checks use headless Linux engines and local HTTP receivers.
+
+## Deviations
+
+- The requested follow-up uses `codex/time-and-switch` from `main` at `bb53657` in place of the original v1 milestone branch. No merge or release.
+- The Cloud machine lacked WebKit libraries and Firefox could not write its namespace map in the command sandbox. Used locally extracted Debian packages and ran Playwright outside that sandbox. No project dependency or browser test was removed.
+
+## Decisions
+
+- Apply the validated `VIGLA_TZ` once at migration and app creation. Warn and fall back to UTC on a bad environment setting so alerting continues. Reject invalid CLI updates and fixed numeric offsets. Use the short English ICU zone label for both alert languages because Greek ICU can expand a short label to a long phrase. Format each instant separately.
+- Escape the summary around its time element and use only fixed formatting options in the inline script. Check names pass through token detection before truncation, even when that hides a long identifier. Use only static technical labels.
+
+## Follow-up runs
+
+Debian 13, Node 24.22.3, npm 11.19.1. Each follow-up run includes `npm install`, `npm run build`, `npm test`, `npm run e2e` and `npm run size`. Installed the pinned engines with `PLAYWRIGHT_BROWSERS_PATH="$PWD/.browsers" npx playwright install chromium firefox webkit`. Used `apt-get download` and `dpkg-deb -x` for missing libraries in `.runtime`, linked them into the local WebKit bundle and set the following for browser runs. Playwright's system library check cannot see the private GLES library. All three engines actually ran.
+
+```sh
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.browsers" LD_LIBRARY_PATH="$PWD/.runtime/lib/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export HOME="$PWD/.runtime/home" TMPDIR="$PWD/.runtime/tmp" PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1
+```
+
+### 1. Time and check names
+
+- `npm run build && node --test tests/{time,core}.test.mjs` before implementation printed 23 passed and 3 failed. After implementation it printed 26 passed and 0 failed. Added a stored check-name injection test and a UTC default assertion before the full Node run.
+- Full run passed with 121 Node tests, 0 failed, 0 skipped, 96 Playwright tests passed in 60.0 s and 7,740 bytes gzip. npm warned about esbuild's install script. Compilation and bundling succeeded.
+
+---
+
+# Historical v1 report
+
+The following results belong to the initial build and were not all repeated for this follow-up.
+
+## Verified
+
 - **Final snapshot on Linux** — 74 Node tests passed, 0 failed, 0 skipped. Playwright printed 60 passed, 20 each in Chromium, Firefox and WebKit. Browser script 6,111 bytes gzip against an 8,192-byte ceiling. See qualifications below.
 - M10 clean tracked-file export, local first alert and incident link, opt-in queue recovery on both recorders, fake Alektor executable arguments, Docker image build with proxy CA, Compose health, UID, volume persistence and CLI off switch.
 - M9 source upload, app and release isolation, real minified demo frame and original filename in both mock alerts on all three engines.

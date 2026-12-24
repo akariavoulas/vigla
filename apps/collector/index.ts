@@ -12,7 +12,7 @@ import {
 } from "node:http";
 import { pathToFileURL } from "node:url";
 import { valid } from "../../packages/core/index.js";
-import { same, watcher, Store } from "./store.js";
+import { same, watcher, Store, zone } from "./store.js";
 export { Store } from "./store.js";
 const limit = 20 * 32768 + 512;
 // A person opens this from an old notification on a phone.
@@ -118,7 +118,7 @@ export function collector(
       res.setHeader("Cache-Control", "no-store");
       res.setHeader(
         "Content-Security-Policy",
-        `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
+        `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
       );
       if (action && req.method === "POST") {
         store.change(id, action === "mute" ? "muted" : "resolved");
@@ -271,9 +271,18 @@ export function cli(s: Store, args: string[]) {
     );
   } else if (command === "app" && action === "list")
     console.table(
-      s.db.prepare("SELECT id,origins,lang,enabled,messages FROM apps").all(),
+      s.db
+        .prepare("SELECT id,origins,lang,tz,enabled,messages FROM apps")
+        .all(),
     );
-  else if (command === "app" && ["off", "on"].includes(action)) {
+  else if (command === "app" && action === "tz") {
+    if (
+      args.length !== 4 ||
+      !s.db.prepare("UPDATE apps SET tz=? WHERE id=?").run(zone(args[3]), id)
+        .changes
+    )
+      throw Error("Expected app tz <id> <zone>");
+  } else if (command === "app" && ["off", "on"].includes(action)) {
     if (
       !s.db
         .prepare("UPDATE apps SET enabled=? WHERE id=?")
@@ -315,7 +324,8 @@ export function cli(s: Store, args: string[]) {
     console.table(
       s.db.prepare("SELECT app,count(*) events FROM events GROUP BY app").all(),
     );
-  } else throw Error("Expected serve, app create/list/on/off, status or link");
+  } else
+    throw Error("Expected serve, app create/list/tz/on/off, status or link");
 }
 if (
   process.argv[1] &&
