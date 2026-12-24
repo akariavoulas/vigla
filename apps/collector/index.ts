@@ -171,6 +171,19 @@ export function collector(
       return res.end(page(store, issue, url.search, nonce));
     }
     if (req.method === "GET" && p === "/health") return send(200, { ok: true });
+    // The page a person lands on from a watchdog notice. It says nothing
+    // about apps or issues, so it needs no signed link.
+    if (req.method === "GET" && p === "/status") {
+      const nonce = privatePage(res);
+      const el = process.env.VIGLA_LANG === "el";
+      const title = el ? "Το Vigla λειτουργεί" : "Vigla is running";
+      const text = el
+        ? "Ο συλλέκτης απαντά κανονικά. Δεν χρειάζεται να κάνεις κάτι."
+        : "The collector is answering. There is nothing you need to do.";
+      return res.end(
+        `<!doctype html><html lang="${el ? "el" : "en"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style nonce="${nonce}">body{font:18px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:34rem;padding:0 1rem;color:#16202a;background:#fff}h1{font-size:1.5rem}</style><main><h1>${title}</h1><p>${text}</p></main></html>`,
+      );
+    }
     if (
       req.method !== "POST" ||
       !["/api/v1/ingest", "/api/v1/heartbeat"].includes(p)
