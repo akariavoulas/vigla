@@ -1,6 +1,6 @@
 import { upload } from "./maps.js";
 import { randomBytes } from "node:crypto";
-import { page } from "./page.js";
+import { esc, page } from "./page.js";
 import { switchCommand, switchPage } from "./switch.js";
 export { explain } from "./explain.js";
 import { Alerts } from "./alerts.js";
@@ -180,8 +180,15 @@ export function collector(
       const text = el
         ? "Ο συλλέκτης απαντά κανονικά. Δεν χρειάζεται να κάνεις κάτι."
         : "The collector is answering. There is nothing you need to do.";
+      // The operator's own accessibility statement, when there is one.
+      let statement = "";
+      try {
+        const link = new URL(process.env.VIGLA_ACCESSIBILITY_URL || "");
+        if (link.protocol === "https:")
+          statement = `<footer><p><a href="${esc(link.href)}">${el ? "Δήλωση προσβασιμότητας" : "Accessibility statement"}</a></p></footer>`;
+      } catch {}
       return res.end(
-        `<!doctype html><html lang="${el ? "el" : "en"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style nonce="${nonce}">body{font:18px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:34rem;padding:0 1rem;color:#16202a;background:#fff}h1{font-size:1.5rem}</style><main><h1>${title}</h1><p>${text}</p></main></html>`,
+        `<!doctype html><html lang="${el ? "el" : "en"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style nonce="${nonce}">body{font:18px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:34rem;padding:0 1rem;color:#16202a;background:#fff}h1{font-size:1.5rem}footer{margin-top:3rem;font-size:1rem}a{color:#0b4f8a}</style><main><h1>${title}</h1><p>${text}</p></main>${statement}</html>`,
       );
     }
     if (

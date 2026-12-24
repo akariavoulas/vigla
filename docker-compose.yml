@@ -9,6 +9,7 @@ services:
       - VIGLA_TZ
       - VIGLA_LANG
       - VIGLA_SWITCH_MAX_DAYS
+      - VIGLA_ACCESSIBILITY_URL
       # Set to 1 when a reverse proxy on this host is the only way in. The limit
       # per visitor then uses the address that the proxy reports.
       - VIGLA_TRUST_PROXY
